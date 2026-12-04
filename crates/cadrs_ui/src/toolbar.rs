@@ -176,10 +176,124 @@ impl ToolButton {
     }
 }
 
-/// The thin vertical rule between toolbar groups.
+/// A tool button's height, which is a toolbar row's.
+pub const TOOL_ROW_HEIGHT: f32 = 32.0;
+/// The gap between a toolbar's rows.
+pub const TOOL_ROW_GAP: f32 = 2.0;
+
+/// How many rows of tools the toolbars have (1 to 5; the app sets it from the preference).
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToolbarRows(pub u8);
+
+impl Default for ToolbarRows {
+    fn default() -> Self {
+        Self(2)
+    }
+}
+
+impl ToolbarRows {
+    fn count(self) -> u8 {
+        self.0.clamp(1, 5)
+    }
+
+    /// The height of the rows together.
+    pub fn height(self) -> f32 {
+        let n = f32::from(self.count());
+        n * TOOL_ROW_HEIGHT + (n - 1.0) * TOOL_ROW_GAP
+    }
+}
+
+/// A toolbar's tools ([`toolbar_grid`]): [`ToolbarRows`] rows, filled a column at a time, so
+/// the tools keep their order from left to right however many rows there are.
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct ToolbarGrid;
+
+/// A [`ToolbarGrid`]'s child as tall as all its rows, less `inset`: a separator, which so
+/// also ends the column before it, or a button that stands apart (Sketch).
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct ToolbarSpan {
+    pub inset: f32,
+    /// Its icon above its label while there is more than one row.
+    pub stack: bool,
+}
+
+/// A [`ToolbarGrid`]'s child that sits in the last row, with nothing above it.
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct ToolbarLastRow;
+
+/// The node of a toolbar's tools: spawn it with [`ToolbarGrid`].
+pub fn toolbar_grid(rows: ToolbarRows) -> Node {
+    Node {
+        display: Display::Grid,
+        grid_auto_flow: GridAutoFlow::Column,
+        grid_template_rows: RepeatedGridTrack::px(u16::from(rows.count()), TOOL_ROW_HEIGHT),
+        row_gap: Val::Px(TOOL_ROW_GAP),
+        column_gap: Val::Px(3.0),
+        align_items: AlignItems::Center,
+        justify_items: JustifyItems::Center,
+        flex_shrink: 0.0,
+        ..default()
+    }
+}
+
+/// Lays the toolbars' tools out in [`ToolbarRows`] rows: when the number changes, and what
+/// is new in a toolbar.
+#[allow(clippy::type_complexity)]
+pub(crate) fn sync_toolbar_rows(
+    rows: Res<ToolbarRows>,
+    mut grids: Query<&mut Node, With<ToolbarGrid>>,
+    new_grids: Query<(), Added<ToolbarGrid>>,
+    mut items: Query<
+        (
+            Ref<ChildOf>,
+            &mut Node,
+            Option<Ref<ToolbarSpan>>,
+            Option<Ref<ToolbarLastRow>>,
+        ),
+        (
+            Without<ToolbarGrid>,
+            Or<(With<ToolbarSpan>, With<ToolbarLastRow>)>,
+        ),
+    >,
+) {
+    let all = rows.is_changed() || !new_grids.is_empty();
+    let n = u16::from(rows.count());
+    if all {
+        for mut grid in &mut grids {
+            grid.grid_template_rows = RepeatedGridTrack::px(n, TOOL_ROW_HEIGHT);
+        }
+    }
+    for (parent, mut node, span, last) in &mut items {
+        let new = parent.is_changed()
+            || span.as_ref().is_some_and(|s| s.is_added())
+            || last.as_ref().is_some_and(|l| l.is_added());
+        if !(all || new) || !grids.contains(parent.parent()) {
+            continue;
+        }
+        if let Some(span) = span {
+            node.grid_row = GridPlacement::span(n);
+            node.height = Val::Px(rows.height() - span.inset);
+            if span.stack {
+                node.flex_direction = if n > 1 {
+                    FlexDirection::Column
+                } else {
+                    FlexDirection::Row
+                };
+            }
+        } else {
+            node.grid_row = GridPlacement::start(n as i16);
+        }
+    }
+}
+
+/// The thin vertical rule between toolbar groups (in a [`ToolbarGrid`], as tall as its rows).
 pub fn toolbar_separator(theme: &Theme) -> impl Bundle {
     (
         Name::new("toolbar-separator"),
+        ToolbarSpan {
+            inset: 6.0,
+            stack: false,
+        },
         Node {
             width: Val::Px(1.0),
             height: Val::Px(26.0),

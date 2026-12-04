@@ -374,16 +374,17 @@ fn spawn_shell(
                 Pickable::IGNORE,
             ))
             .with_children(|strip| {
+                // The tools are in rows (`cadrs_ui::ToolbarGrid`, as many as the preference
+                // says), a column at a time; the search box after them stays at the right end.
                 let row = strip
                     .spawn((
                         Name::new("toolbar"),
-                        ToolbarRow,
                         cadrs_ui::WheelScrollStrip,
                         Node {
-                            height: Val::Px(t.toolbar_height),
+                            min_height: Val::Px(t.toolbar_height),
                             flex_grow: 1.0,
                             min_width: Val::Px(0.0),
-                            padding: UiRect::horizontal(Val::Px(4.0)),
+                            padding: UiRect::axes(Val::Px(4.0), Val::Px(2.0)),
                             align_items: AlignItems::Center,
                             column_gap: Val::Px(3.0),
                             overflow: Overflow::scroll_x(),
@@ -392,6 +393,13 @@ fn spawn_shell(
                             ..default()
                         },
                         cadrs_ui::glass::panel(&t),
+                        children![(
+                            Name::new("toolbar-tools"),
+                            ToolbarRow,
+                            cadrs_ui::ToolbarGrid,
+                            cadrs_ui::toolbar_grid(default()),
+                            Pickable::IGNORE,
+                        )],
                     ))
                     .id();
                 // (Thin, under the tools: a click on a tool's lower edge is still the tool's.)
@@ -695,6 +703,8 @@ pub fn feature_list_toggle(tb: &mut ChildSpawnerCommands, t: &Theme) {
             },
         ),
     ))
+    // In the last row, with nothing above it.
+    .insert(cadrs_ui::ToolbarLastRow)
     // As tall as the toolbar's other buttons, wide enough for the chevron too.
     .entry::<Node>()
     .and_modify(|mut n| {
@@ -1451,7 +1461,8 @@ fn rebuild_element_ui(
     doc: Option<Res<ActiveDocument>>,
     mode: Option<Res<State<PartStudioMode>>>,
     mut snapshot: ResMut<ShellSnapshot>,
-    q_toolbar: Query<Entity, With<ToolbarRow>>,
+    q_toolbar: Query<(Entity, &ChildOf), With<ToolbarRow>>,
+    q_search: Query<Entity, With<SearchTools>>,
     q_panel: Query<Entity, With<PanelContent>>,
     theme: Res<Theme>,
     split: Res<FeatureSplit>,
@@ -1464,7 +1475,7 @@ fn rebuild_element_ui(
     // A kind of tab that is an area's (`crate::areas`: a crate above this one, like the CAM
     // Studio's `cadrs_app_cam`) has the toolbar and panel its area gives it.
     let area_of = |kind: TabKind| areas.tab(kind.active());
-    let (Ok(toolbar), Ok(panel)) = (q_toolbar.single(), q_panel.single()) else {
+    let (Ok((toolbar, strip)), Ok(panel)) = (q_toolbar.single(), q_panel.single()) else {
         return;
     };
     let new = snapshot_of(&doc).element;
@@ -1476,10 +1487,21 @@ fn rebuild_element_ui(
     if new_toolbar != snapshot.toolbar {
         snapshot.toolbar = new_toolbar;
         // (Another tab's tools start at their first.)
-        commands
-            .entity(toolbar)
-            .despawn_children()
-            .insert(ScrollPosition::default());
+        let strip = strip.parent();
+        commands.entity(toolbar).despawn_children();
+        commands.entity(strip).insert(ScrollPosition::default());
+        for e in &q_search {
+            commands.entity(e).despawn();
+        }
+        // The search box, after the tools of a Part Studio (its sketches too) and an Assembly.
+        if let Some((_, kind, _)) = new_toolbar
+            && area_of(kind).is_none()
+            && matches!(kind, TabKind::PartStudio | TabKind::Assembly)
+        {
+            commands
+                .entity(strip)
+                .with_children(|tb| search_tools(tb, &t));
+        }
         match new_toolbar {
             Some((_, kind, _)) if area_of(kind).is_some() => {
                 if let Some(area) = area_of(kind) {
@@ -1657,7 +1679,7 @@ fn sync_search_tools(
     }
 }
 
-pub(crate) fn search_tools(tb: &mut ChildSpawnerCommands, t: &Theme) {
+fn search_tools(tb: &mut ChildSpawnerCommands, t: &Theme) {
     tb.spawn((
         Name::new("search-tools"),
         Node {
@@ -1700,16 +1722,7 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
     feature_list_toggle(tb, t);
     // P3G.2 (ER4.3): shown when the document references versions.
     crate::reference_manager::update_all_button(tb, t);
-    tb.spawn((
-        ToolButton::new("sketch", "sketch")
-            .label(tr("common-sketch"))
-            .icon_size(18.0)
-            .tooltip(tr("shell-tool-sketch"))
-            .build(t),
-        observe(|_: On<Activate>, mut commands: Commands| {
-            commands.queue(crate::sketch::begin_sketch);
-        }),
-    ));
+    sketch_button(tb, t);
     tb.spawn(toolbar_separator(t));
     // (name, icon, whether it has a menu: its corner is marked, tooltip.)
     let groups: [&[(&str, &str, bool, &str)]; 6] = [
@@ -1719,7 +1732,6 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
             ("sweep", "sweep", false, "shell-tool-sweep"),
             ("loft", "loft", false, "shell-tool-loft"),
             ("thicken", "thicken", true, "shell-tool-thicken"),
-            ("sketch-3d", "sketch-3d", false, "shell-tool-sketch-3d"),
         ],
         &[
             // Fillet and Chamfer: one button ([`edge_tool_button`]).
@@ -1887,56 +1899,70 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
             if *name == "sheet-metal-model" {
                 // P3I.2 (X1): the button starts a Sheet metal model; its ▾ lists the other
                 // sheet metal tools in Onshape's order.
+                // (One cell of the toolbar's rows: the ▾ stays beside its button.)
                 tb.spawn((
-                    ToolButton::new(*name, *icon_name).tooltip(tr(tip)).build(t),
-                    observe(|_: On<Activate>, mut commands: Commands| {
-                        commands.queue(|world: &mut World| {
-                            crate::applied::begin(world, crate::applied::AppliedKind::SheetMetal)
-                        });
-                    }),
-                ));
-                tb.spawn((
-                    cadrs_ui::IconButton::new("sheet-metal-model-caret", "chevron-down")
-                        .icon_size(14.0)
-                        .build(t),
-                    // Its menu opens as the pointer comes over it, or on a click.
-                    cadrs_ui::HoverMenu,
-                    cadrs_ui::HoverMenuOnly,
-                    observe(
-                        |a: On<cadrs_ui::HoverMenuRequested>,
-                         q: Query<(&ComputedNode, &UiGlobalTransform)>,
-                         theme: Res<Theme>,
-                         mut commands: Commands| {
-                            let at = q.get(a.entity).map_or(Vec2::ZERO, |(n, t)| {
-                                let s = n.inverse_scale_factor();
-                                let size = n.size() * s;
-                                // Under the Sheet metal model button, to its left.
-                                t.translation * s
-                                    + Vec2::new(-size.x / 2.0 - 32.0, size.y / 2.0 + 2.0)
-                            });
-                            let anchor = cadrs_ui::open_hover_menu(
-                                &mut commands,
-                                a.entity,
-                                at,
-                                sheet_metal_menu().build(&theme),
-                            );
-                            // P3I.4, P3I.5, P3I.9: the built tools start their features.
-                            commands.entity(anchor).observe(
-                                |ev: On<MenuAction>, mut commands: Commands| {
-                                    let item = ev.item.to_string();
-                                    commands.queue(move |world: &mut World| {
-                                        crate::sheetmetal_ui::start_tool(world, &item);
-                                    });
-                                },
-                            );
-                        },
-                    ),
+                    Name::new("sheet-metal-tools"),
+                    Node {
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                    Pickable::IGNORE,
                 ))
-                .entry::<Node>()
-                .and_modify(|mut n| {
-                    n.width = Val::Px(16.0);
-                    n.height = Val::Px(32.0);
-                    n.margin = UiRect::left(Val::Px(-3.0));
+                .with_children(|tb| {
+                    tb.spawn((
+                        ToolButton::new(*name, *icon_name).tooltip(tr(tip)).build(t),
+                        observe(|_: On<Activate>, mut commands: Commands| {
+                            commands.queue(|world: &mut World| {
+                                crate::applied::begin(
+                                    world,
+                                    crate::applied::AppliedKind::SheetMetal,
+                                )
+                            });
+                        }),
+                    ));
+                    tb.spawn((
+                        cadrs_ui::IconButton::new("sheet-metal-model-caret", "chevron-down")
+                            .icon_size(14.0)
+                            .build(t),
+                        // Its menu opens as the pointer comes over it, or on a click.
+                        cadrs_ui::HoverMenu,
+                        cadrs_ui::HoverMenuOnly,
+                        observe(
+                            |a: On<cadrs_ui::HoverMenuRequested>,
+                             q: Query<(&ComputedNode, &UiGlobalTransform)>,
+                             theme: Res<Theme>,
+                             mut commands: Commands| {
+                                let at = q.get(a.entity).map_or(Vec2::ZERO, |(n, t)| {
+                                    let s = n.inverse_scale_factor();
+                                    let size = n.size() * s;
+                                    // Under the Sheet metal model button, to its left.
+                                    t.translation * s
+                                        + Vec2::new(-size.x / 2.0 - 32.0, size.y / 2.0 + 2.0)
+                                });
+                                let anchor = cadrs_ui::open_hover_menu(
+                                    &mut commands,
+                                    a.entity,
+                                    at,
+                                    sheet_metal_menu().build(&theme),
+                                );
+                                // P3I.4, P3I.5, P3I.9: the built tools start their features.
+                                commands.entity(anchor).observe(
+                                    |ev: On<MenuAction>, mut commands: Commands| {
+                                        let item = ev.item.to_string();
+                                        commands.queue(move |world: &mut World| {
+                                            crate::sheetmetal_ui::start_tool(world, &item);
+                                        });
+                                    },
+                                );
+                            },
+                        ),
+                    ))
+                    .entry::<Node>()
+                    .and_modify(|mut n| {
+                        n.width = Val::Px(16.0);
+                        n.height = Val::Px(32.0);
+                        n.margin = UiRect::left(Val::Px(-3.0));
+                    });
                 });
                 continue;
             }
@@ -2125,7 +2151,64 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
             );
         }
     }
-    search_tools(tb, t);
+}
+
+/// Sketch and 3D sketch in one button. Its click starts a sketch; hovering it opens its menu,
+/// where 3D sketch is. (No tooltip: the menu under the pointer names both.)
+fn sketch_button(tb: &mut ChildSpawnerCommands, t: &Theme) {
+    tb.spawn((
+        ToolButton::new("sketch", "sketch")
+            .label(tr("common-sketch"))
+            .icon_size(18.0)
+            .dropdown(true)
+            .build(t),
+        // As tall as the toolbar's rows together.
+        cadrs_ui::ToolbarSpan {
+            inset: 0.0,
+            stack: true,
+        },
+        cadrs_ui::HoverMenu,
+        observe(|_: On<Activate>, mut commands: Commands| {
+            commands.queue(|world: &mut World| {
+                cadrs_ui::close_all_menus(world);
+                crate::sketch::begin_sketch(world);
+            });
+        }),
+        observe(
+            |ev: On<cadrs_ui::HoverMenuRequested>,
+             q: Query<(&ComputedNode, &UiGlobalTransform)>,
+             theme: Res<Theme>,
+             mut commands: Commands| {
+                let at = q.get(ev.entity).map_or(Vec2::ZERO, |(n, t)| {
+                    let s = n.inverse_scale_factor();
+                    let size = n.size() * s;
+                    t.translation * s + Vec2::new(-size.x / 2.0, size.y / 2.0 + 2.0)
+                });
+                let menu = Menu::new("sketch-menu")
+                    .min_width(150.0)
+                    .item(
+                        MenuItem::new("sketch-menu-sketch", tr("shell-tool-sketch")).icon("sketch"),
+                    )
+                    .item(
+                        MenuItem::new("sketch-menu-sketch-3d", tr("shell-tool-sketch-3d"))
+                            .icon("sketch-3d"),
+                    );
+                let anchor =
+                    cadrs_ui::open_hover_menu(&mut commands, ev.entity, at, menu.build(&theme));
+                commands
+                    .entity(anchor)
+                    .observe(
+                        |ev: On<MenuAction>, mut commands: Commands| match ev.item.as_str() {
+                            "sketch-menu-sketch" => commands.queue(crate::sketch::begin_sketch),
+                            "sketch-menu-sketch-3d" => commands.queue(|world: &mut World| {
+                                crate::applied::begin(world, crate::applied::AppliedKind::Sketch3d)
+                            }),
+                            _ => {}
+                        },
+                    );
+            },
+        ),
+    ));
 }
 
 /// The toolbar's Fillet and Chamfer button (`edge-tool`): it starts the one picked last
@@ -2458,7 +2541,6 @@ fn assembly_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
             );
         }
     }
-    search_tools(tb, t);
 }
 
 /// A small icon button in a panel header (slightly smaller than toolbar buttons).

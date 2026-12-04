@@ -2272,7 +2272,6 @@ pub fn sketch_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
         "sketch-toolbar-constraints",
         B::Tool(T::Constrain(ConstraintKind::Coincident)),
     );
-    crate::document::search_tools(tb, t);
 }
 
 fn spawn_sketch_tool(

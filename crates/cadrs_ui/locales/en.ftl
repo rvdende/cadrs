@@ -108,6 +108,7 @@ preferences-mouse-controls = Mouse controls
 preferences-interface = Interface
 # How large the interface is drawn (a percentage).
 preferences-ui-scale = UI scale
+preferences-toolbar-rows = Toolbar rows
 # The row that chooses the interface's language.
 preferences-language = Language
 # The row of display options (vertical sync): the monitor, not showing something.

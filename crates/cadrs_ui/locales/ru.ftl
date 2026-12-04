@@ -114,6 +114,7 @@ preferences-touch-hold = Касание с удержанием
 preferences-touch-hold-note = Если отпустить, не двигая, это щелчок правой кнопкой, открывающий меню. При перетаскивании это левая кнопка мыши в любом месте: рамка выбора, ползунок, перемещение диалога.
 preferences-interface = Интерфейс
 preferences-ui-scale = Масштаб интерфейса
+preferences-toolbar-rows = Строки панели инструментов
 preferences-language = Язык
 preferences-display = Экран
 preferences-language-later = Некоторые тексты изменятся при следующем открытии или после перезапуска.

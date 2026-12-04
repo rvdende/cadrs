@@ -114,6 +114,7 @@ preferences-touch-hold = 길게 누르기
 preferences-touch-hold-note = 움직이지 않고 떼면 오른쪽 클릭이 되어 메뉴가 열립니다. 드래그하면 어디서나 마우스 왼쪽 버튼이 됩니다. 상자 선택, 슬라이더, 대화 상자 이동 등입니다.
 preferences-interface = 인터페이스
 preferences-ui-scale = 인터페이스 배율
+preferences-toolbar-rows = 도구 모음 행 수
 preferences-language = 언어
 preferences-display = 디스플레이
 preferences-language-later = 일부 텍스트는 다시 열거나 다시 시작한 후에 바뀝니다.

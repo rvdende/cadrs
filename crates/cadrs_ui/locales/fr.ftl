@@ -114,6 +114,7 @@ preferences-touch-hold = Appui prolongé
 preferences-touch-hold-note = Relevé sans bouger, c'est un clic droit, qui ouvre le menu. Glissé, c'est le bouton gauche de la souris partout : un cadre de sélection, un curseur, une boîte de dialogue déplacée.
 preferences-interface = Interface
 preferences-ui-scale = Taille de l'interface
+preferences-toolbar-rows = Rangées de la barre d'outils
 preferences-language = Langue
 preferences-display = Affichage
 preferences-language-later = Certains textes changent à leur prochaine ouverture ou après un redémarrage.

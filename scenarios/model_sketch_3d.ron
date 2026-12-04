@@ -6,7 +6,8 @@ Scenario(
     start: Some("document"),
     steps: [
         WaitFor("document-shell"),
-        Click(ui("sketch-3d")),
+        Hover(ui("sketch")),
+        Click(ui("sketch-menu-sketch-3d")),
         WaitFor("sketch-3d-dialog"),
         Click(ui("sketch-3d-add-point")),
         Click(ui("sketch-3d-z-field")),

@@ -114,6 +114,7 @@ preferences-touch-hold = 長押し
 preferences-touch-hold-note = 動かさずに離すと右クリックになり、メニューが開きます。ドラッグすると、どこでもマウスの左ボタンになります。範囲選択、スライダー、ダイアログの移動などです。
 preferences-interface = インターフェース
 preferences-ui-scale = インターフェースの拡大率
+preferences-toolbar-rows = ツールバーの行数
 preferences-language = 言語
 preferences-display = ディスプレイ
 preferences-language-later = 一部のテキストは、次に開いたときか再起動後に切り替わります。

@@ -634,6 +634,9 @@ pub struct Preferences {
     /// How large the interface is drawn, in percent of the display's own scale (issue #12).
     #[serde(default = "default_ui_scale")]
     pub ui_scale: u16,
+    /// How many rows of tools the toolbar has ([`TOOLBAR_ROWS`]).
+    #[serde(default = "default_toolbar_rows")]
+    pub toolbar_rows: u8,
     #[serde(default)]
     pub color_scheme: ColorScheme,
     /// The last edition of the app's "What's new" notice the user has seen.
@@ -1032,6 +1035,7 @@ impl Default for Preferences {
             rotation_snap_degrees: default_rotation_snap_degrees(),
             rotation_snap_tolerance_degrees: default_rotation_snap_tolerance_degrees(),
             ui_scale: 100,
+            toolbar_rows: default_toolbar_rows(),
             color_scheme: ColorScheme::default(),
             whats_new_seen: 0,
             autoconnect_p2p: default_autoconnect(),
@@ -1076,6 +1080,13 @@ fn default_ui_scale() -> u16 {
     100
 }
 
+/// The numbers of toolbar rows offered.
+pub const TOOLBAR_ROWS: std::ops::RangeInclusive<u8> = 1..=5;
+
+fn default_toolbar_rows() -> u8 {
+    2
+}
+
 impl Preferences {
     /// The wheel's zoom steps from `lines` rolled (> 0 away from the user): > 0 zooms in.
     /// Rolling away zooms in, unless [`Preferences::invert_wheel_zoom`] is on.
@@ -1093,6 +1104,12 @@ impl Preferences {
             SPACE_MOUSE_SPEEDS[0],
             SPACE_MOUSE_SPEEDS[SPACE_MOUSE_SPEEDS.len() - 1],
         )) / 100.0
+    }
+
+    /// The toolbar's rows, kept within the numbers offered.
+    pub fn toolbar_row_count(&self) -> u8 {
+        self.toolbar_rows
+            .clamp(*TOOLBAR_ROWS.start(), *TOOLBAR_ROWS.end())
     }
 
     /// The interface's scale as a factor (1 is the display's own), kept within the sizes offered.
@@ -1394,6 +1411,7 @@ mod tests {
             rotation_snap_degrees: 22.5,
             rotation_snap_tolerance_degrees: 15.0,
             ui_scale: 125,
+            toolbar_rows: 3,
             color_scheme: ColorScheme::Dark,
             whats_new_seen: 1,
             autoconnect_p2p: true,
@@ -1467,6 +1485,15 @@ mod tests {
         let p: Preferences = ron::from_str("(mcp: (enabled: true, port: 7690))").unwrap();
         assert_eq!(p.ui_scale, 100);
         assert_eq!(p.ui_scale_factor(), 1.0);
+        assert_eq!(p.toolbar_rows, 2);
+        assert_eq!(
+            Preferences {
+                toolbar_rows: 9,
+                ..p
+            }
+            .toolbar_row_count(),
+            5
+        );
         assert_eq!(p.color_scheme, ColorScheme::System);
         // From before the vsync switch: vsync on.
         assert!(p.vsync);

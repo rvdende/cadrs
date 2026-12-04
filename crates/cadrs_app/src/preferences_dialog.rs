@@ -21,7 +21,7 @@ use cadrs_core::import::SolidWorksImporter;
 use cadrs_core::preferences::{
     ColorScheme, DisplayChoice, FrameStatsMode, GizmoStyle, GridStyle, IconStyle, IpList, Language,
     McpAccess, MousePreset, OriginStyle, PeerList, PeerListError, Preferences, SPACE_MOUSE_SPEEDS,
-    ScrollDevice, SpaceMouseZoom, TouchpadSwipe, UI_SCALES, ViewAction,
+    ScrollDevice, SpaceMouseZoom, TOOLBAR_ROWS, TouchpadSwipe, UI_SCALES, ViewAction,
 };
 use cadrs_ui::i18n::{tr, tr_with};
 use cadrs_ui::{
@@ -224,6 +224,7 @@ impl PrefsDialog {
             Section::Interface => {
                 p.color_scheme = d.color_scheme;
                 p.ui_scale = d.ui_scale;
+                p.toolbar_rows = d.toolbar_rows;
                 p.language = d.language;
                 p.grid = d.grid;
                 p.origin = d.origin;
@@ -627,6 +628,15 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
                             tr("preferences-ui-scale"),
                             "size zoom",
                             scales,
+                        ),
+                        Row::new(
+                            "pref-toolbar-rows",
+                            tr("preferences-toolbar-rows"),
+                            "toolbar rows height lines tools buttons",
+                            Control::Select(
+                                TOOLBAR_ROWS.map(|n| (n.to_string(), None)).collect(),
+                                usize::from(p.toolbar_row_count() - 1),
+                            ),
                         ),
                         Row::new(
                             "pref-language",
@@ -1462,6 +1472,7 @@ fn previewed(base: Preferences, draft: &Preferences, kept: &Preferences) -> Pref
     Preferences {
         color_scheme: draft.color_scheme,
         ui_scale: draft.ui_scale,
+        toolbar_rows: draft.toolbar_rows,
         grid: draft.grid,
         origin: draft.origin,
         gizmo: draft.gizmo,
@@ -1551,6 +1562,10 @@ fn on_select(
     let change: Box<dyn FnOnce(&mut PrefsDialog) + Send + Sync> = match name.as_str() {
         "pref-ui-scale" => match UI_SCALES.get(i) {
             Some(&v) => Box::new(move |s| s.draft.ui_scale = v),
+            None => return,
+        },
+        "pref-toolbar-rows" => match TOOLBAR_ROWS.clone().nth(i) {
+            Some(v) => Box::new(move |s| s.draft.toolbar_rows = v),
             None => return,
         },
         "pref-language" => match key.as_deref().and_then(Language::from_code) {

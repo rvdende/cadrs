@@ -44,6 +44,7 @@ impl Plugin for PreferencesPlugin {
                 (
                     ui_scale_keys,
                     apply_ui_scale,
+                    apply_toolbar_rows,
                     apply_vsync,
                     apply_language,
                     apply_icon_style,
@@ -145,6 +146,11 @@ fn save_color_scheme(world: &mut World) {
     }
     world.resource_mut::<LocalPreferences>().0.color_scheme = picked;
     save(world);
+}
+
+/// The toolbar has the preferred number of rows.
+fn apply_toolbar_rows(prefs: Res<LocalPreferences>, mut rows: ResMut<cadrs_ui::ToolbarRows>) {
+    rows.set_if_neq(cadrs_ui::ToolbarRows(prefs.0.toolbar_row_count()));
 }
 
 /// Draws the interface at the preferred size (issue #12): the window's scale factor is the
