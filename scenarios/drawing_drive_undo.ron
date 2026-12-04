@@ -65,7 +65,6 @@ Scenario(
         Type("75"),
         Key("Enter"),
         ExpectText("toast-message", "Sketch"),
-        Wait(90),
         ExpectText("dim-palette-model", "75"),
         // The part is 75 wide now, and the drawing's update joined the change's undo step.
         ExpectValue("undo-steps", 7),
@@ -78,7 +77,6 @@ Scenario(
         Wait(10),
         // One undo takes back the change and the drawing's update with it.
         Key("Ctrl+Z"),
-        Wait(120),
         ExpectValue("undo-steps", 6),
         ClickWorld(100, 120),
         Wait(5),

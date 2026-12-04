@@ -4726,3 +4726,4 @@ preferences-compute-why-not-here = il n'a pas ce que lit une fonction dérivée 
 config-yes = Oui
 config-no = Non
 node-view-configuration-open = Cliquez pour ouvrir le panneau Configuration
+node-view-configuration-unchecked = Sans { $name }

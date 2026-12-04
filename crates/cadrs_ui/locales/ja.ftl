@@ -4726,3 +4726,4 @@ preferences-compute-why-not-here = 派生フィーチャーが読むもの（あ
 config-yes = はい
 config-no = いいえ
 node-view-configuration-open = クリックしてコンフィギュレーションパネルを開く
+node-view-configuration-unchecked = { $name } なし

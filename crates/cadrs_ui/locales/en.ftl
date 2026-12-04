@@ -7867,6 +7867,7 @@ node-view-kind-switch = Switch
 node-view-kind-text = Text
 # The last line of the tooltip of the features header's configuration button.
 node-view-configuration-open = Click to open the Configuration panel
+node-view-configuration-unchecked = No { $name }
 # Lays the node view's nodes out again (forgetting where they were dragged).
 node-view-arrange = Auto arrange
 # The node on the right listing the parts the Part Studio ends with.

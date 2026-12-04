@@ -4726,3 +4726,4 @@ preferences-compute-why-not-here = hij heeft niet wat een afgeleide feature lees
 config-yes = Ja
 config-no = Nee
 node-view-configuration-open = Klik om het paneel Configuratie te openen
+node-view-configuration-unchecked = Geen { $name }

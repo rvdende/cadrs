@@ -4726,3 +4726,4 @@ preferences-compute-why-not-here = ihm fehlt, was ein abgeleitetes Feature liest
 config-yes = Ja
 config-no = Nein
 node-view-configuration-open = Klicken, um das Konfigurationsfenster zu öffnen
+node-view-configuration-unchecked = Ohne { $name }

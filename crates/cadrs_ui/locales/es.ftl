@@ -4726,3 +4726,4 @@ preferences-compute-why-not-here = no tiene lo que lee una operación derivada (
 config-yes = Sí
 config-no = No
 node-view-configuration-open = Haz clic para abrir el panel Configuración
+node-view-configuration-unchecked = Sin { $name }

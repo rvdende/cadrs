@@ -4726,3 +4726,4 @@ preferences-compute-why-not-here = 它没有派生特征读取的内容（您的
 config-yes = 是
 config-no = 否
 node-view-configuration-open = 点击打开配置面板
+node-view-configuration-unchecked = 无 { $name }

@@ -4726,3 +4726,4 @@ preferences-compute-why-not-here = 파생 피처가 읽는 것(다른 문서)을
 config-yes = 예
 config-no = 아니요
 node-view-configuration-open = 클릭하여 구성 패널 열기
+node-view-configuration-unchecked = { $name } 없음

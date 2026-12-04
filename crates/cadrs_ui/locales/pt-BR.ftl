@@ -4726,3 +4726,4 @@ preferences-compute-why-not-here = ele não tem o que um recurso derivado lê (o
 config-yes = Sim
 config-no = Não
 node-view-configuration-open = Clique para abrir o painel Configuração
+node-view-configuration-unchecked = Sem { $name }

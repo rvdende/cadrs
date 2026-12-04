@@ -71,7 +71,6 @@ Scenario(
         Key("Ctrl+A"),
         Type("2.3622"),
         Key("Enter"),
-        Wait(90),
         ExpectValue("undo-steps", 7),
     ],
 )

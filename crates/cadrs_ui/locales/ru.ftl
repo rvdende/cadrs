@@ -4726,3 +4726,4 @@ preferences-compute-why-not-here = у него нет того, что чита�
 config-yes = Да
 config-no = Нет
 node-view-configuration-open = Нажмите, чтобы открыть панель «Конфигурация»
+node-view-configuration-unchecked = Без { $name }
