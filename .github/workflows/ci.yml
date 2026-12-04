@@ -1,7 +1,7 @@
 name: CI
 
 # The three checks every change has to pass: on each pull request, on pushes to main and kernel-*
-# branches (main's runs save the caches pull requests read), in the merge queue and by hand.
+# branches, in the merge queue and by hand, on the self-hosted runners (gray, gray-2).
 # The slower checks (docs, scenarios, the browser build, macOS) are in extended.yml, which pull
 # requests don't run, so a pull request shows only these three.
 
@@ -19,8 +19,9 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # Keep the cached target folder small: no incremental state, less debug info.
-  CARGO_INCREMENTAL: 0
+  # Each runner keeps its build folder from run to run, so incremental builds pay off; less
+  # debug info keeps the folder smaller.
+  CARGO_INCREMENTAL: 1
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
   CARGO_PROFILE_TEST_DEBUG: line-tables-only
   # .cargo/config.toml's Linux flags without -Zthreads=8 (an 8-thread front end per rustc takes
@@ -28,11 +29,9 @@ env:
   # replaces the config's flags for Linux only.
   CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=mold -Zshare-generics=y
 
-# The cache (Swatinem/rust-cache: the dependencies' builds, not our own crates') is saved by
-# main's runs only (`save-if` in each job); every other run reads main's, which any branch and
-# pull request can. When each pull request saved a set of its own as well, three of them filled
-# the repository's 10 GB, GitHub dropped the least recently used, main's among them, and runs
-# started from nothing.
+# The jobs run on the self-hosted runners: two runner services on one machine, which share
+# github-runners.slice (at most 24 of its 32 threads and 75% of its RAM). The machine has the
+# system packages installed and the jobs no sudo, so they have no package, swap or cache steps.
 #
 # To require them before merging, mark "cargo fmt", "cargo build" and "cargo test" as required
 # status checks for main.
@@ -41,7 +40,7 @@ jobs:
   # Every crate is rustfmt-clean (default style; run `cargo fmt --all` before committing).
   fmt:
     name: cargo fmt
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, x64]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -57,50 +56,24 @@ jobs:
   # whole workspace, the app included.
   build:
     name: cargo build
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, x64]
     timeout-minutes: 90
     env:
-      # Two compilers at a time, not one per core: the runner has 16 GB, and rustc takes up to
-      # 14 GB for cadrs_app (8 for cadrs_core, cadmpeg-ir); with swap the peak runs slower
-      # instead of losing the runner.
-      CARGO_BUILD_JOBS: 2
+      # The runners share 24 of the machine's 32 threads and 46 GB (github-runners.slice); rustc
+      # takes up to 14 GB for cadrs_app, so eight compilers a job, two jobs at a time.
+      CARGO_BUILD_JOBS: 8
     steps:
       - uses: actions/checkout@v4
 
-      # For cadrs_app's build, which by itself nearly fills the runner's 16 GB.
-      - name: Swap
-        run: |
-          sudo swapoff -a
-          sudo rm -f /mnt/swapfile /swapfile
-          sudo fallocate -l 16G /swapfile
-          sudo chmod 600 /swapfile
-          sudo mkswap /swapfile
-          sudo swapon /swapfile
-          free -h
-
-      - name: System packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            cmake g++ pkg-config clang mold \
-            libwayland-dev libxkbcommon-dev libfontconfig1-dev
+      # Each runner keeps its own build folder from run to run, outside the checkout (which
+      # actions/checkout cleans), so cargo rebuilds only what a change touched.
+      - name: Build folder
+        run: echo "CARGO_TARGET_DIR=$HOME/ci-target/$RUNNER_NAME" >> "$GITHUB_ENV"
 
       # The nightly pinned in rust-toolchain.toml (.cargo/config.toml links with mold and uses a
       # nightly flag).
       - name: Rust toolchain
         run: rustup toolchain install && rustc -V
-
-      # OpenCASCADE is built from source on the first run (several minutes); the cache keeps it.
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          key: build
-
-      # So the fontconfig build script, and Bevy's text and UI crates with it, aren't built
-      # again on every runner (the script says why, and what it checks first).
-      - name: tools/ci/cache_is_current.sh
-        run: tools/ci/cache_is_current.sh
 
       - name: cargo check -p cadrs_kernel
         run: cargo check -p cadrs_kernel
@@ -124,44 +97,22 @@ jobs:
   # need the optimised geometry. `dev` for the unit tests and the icons' generator.
   test:
     name: cargo test
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, x64]
     timeout-minutes: 120
     env:
-      # As "cargo build": two compilers at a time on the runner's 16 GB (cadrs_app's test build
-      # takes 14).
-      CARGO_BUILD_JOBS: 2
+      # The runners share 24 of the machine's 32 threads and 46 GB (github-runners.slice); rustc
+      # takes up to 14 GB for cadrs_app, so eight compilers a job, two jobs at a time.
+      CARGO_BUILD_JOBS: 8
     steps:
       - uses: actions/checkout@v4
 
-      # For cadrs_app's build, which by itself nearly fills the runner's 16 GB.
-      - name: Swap
-        run: |
-          sudo swapoff -a
-          sudo rm -f /mnt/swapfile /swapfile
-          sudo fallocate -l 16G /swapfile
-          sudo chmod 600 /swapfile
-          sudo mkswap /swapfile
-          sudo swapon /swapfile
-          free -h
-
-      - name: System packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            cmake g++ pkg-config clang mold \
-            libwayland-dev libxkbcommon-dev libfontconfig1-dev
+      # Each runner keeps its own build folder from run to run, outside the checkout (which
+      # actions/checkout cleans), so cargo rebuilds only what a change touched.
+      - name: Build folder
+        run: echo "CARGO_TARGET_DIR=$HOME/ci-target/$RUNNER_NAME" >> "$GITHUB_ENV"
 
       - name: Rust toolchain
         run: rustup toolchain install && rustc -V
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          key: test
-
-      - name: tools/ci/cache_is_current.sh
-        run: tools/ci/cache_is_current.sh
 
       # Every test binary, built first, so the steps that run them build nothing. The unit tests
       # in two parts, so cadrs_app is never compiled twice at once: the areas of the app that are
@@ -192,7 +143,7 @@ jobs:
       # known failure, a hang or a crash fails it. The checks run in "cargo build" (--no-checks).
       - name: tools/kernel_gate.sh --only lib,conformance,smlib_booleans,validity,determinism,issue_reports
         env:
-          RUST_TEST_THREADS: 4
+          RUST_TEST_THREADS: 8
         run: |
           tools/kernel_gate.sh --tree . --commit "$GITHUB_SHA" --out "$GITHUB_WORKSPACE/kernel_gate" \
             --no-checks --only lib,conformance,smlib_booleans,validity,determinism,issue_reports --hang 600
@@ -204,7 +155,7 @@ jobs:
       - name: cargo test --profile kernel -p cadrs_kernel --tests --no-fail-fast
         if: ${{ !cancelled() && steps.build-tests.outcome == 'success' }}
         env:
-          RUST_TEST_THREADS: 4
+          RUST_TEST_THREADS: 8
         run: cargo test --profile kernel -p cadrs_kernel --tests --no-fail-fast
 
       - uses: actions/upload-artifact@v4
