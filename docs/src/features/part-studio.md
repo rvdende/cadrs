@@ -273,7 +273,10 @@ hole's wall (an internal thread).
   sizes, takes a **Major diameter** and a **Pitch** you type.
 - **Blind** (a **Length** from the edge) or **Up to end** (the whole cylinder, running out past
   its far end).
-- **Direction**: **Right-hand** or **Left-hand**.
+- **Direction**: **Right-hand** or **Left-hand**. (Up to cadrs 0.2.10 a modelled thread was cut
+  in the opposite hand to the one set. A document made then rebuilds its modelled threads in the
+  hand they are set to, so a thread that was mirrored to look right now needs its Direction
+  changed back.)
 - **Cosmetic** leaves the cylinder plain and only draws the thread. On the model it is a texture
   of the thread's turns on the plain wall, true to size: its helix at its pitch, of its hand,
   over its length, where the modelled thread's groove would be. In drawings the thread's root is

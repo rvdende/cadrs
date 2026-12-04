@@ -1177,3 +1177,18 @@ fn a_property_combines_other_properties_and_configuration_inputs() {
     set(&mut d, PropertyKey::Vendor, "V{Part number}");
     assert_eq!(text(&d, PropertyKey::PartNumber), "PL-V{Part number}");
 }
+
+/// #494: a Length input reads in the document's units in a property (`{Length}` of 2 in reads
+/// "2" in an inch document, not the "50.8" it is stored as).
+#[test]
+fn a_length_input_reads_in_the_document_s_units() {
+    use cadrs_core::configuration::{ValueKind, input_text};
+    let mut d = Doc::new();
+    d.edit(|c| {
+        c.inputs
+            .push(ConfigInput::value("Length", ValueKind::Length, 50.8))
+    });
+    assert_eq!(input_text(&d.d, d.el, "Length").as_deref(), Some("50.8"));
+    d.d.units.length = cadrs_sketch::units::LengthUnit::Inch;
+    assert_eq!(input_text(&d.d, d.el, "length").as_deref(), Some("2"));
+}

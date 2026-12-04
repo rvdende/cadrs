@@ -1670,7 +1670,8 @@ pub fn copy_of(doc: &Document, element: ElementId) -> Option<(ElementId, ConfigV
 
 /// The value of configuration input `name` (any case) for `element` as a property shows it
 /// (#494: `{Size}` in a Description): a List's row name, a checked Checkbox's name (nothing unchecked), a Value's
-/// number without its unit (`40`, so `M{Size}x{Length}` reads `M8x40`). A configured copy's
+/// number without its unit, a length in the document's units (`40`, so `M{Size}x{Length}`
+/// reads `M8x40`). A configured copy's
 /// values, else the studio's active ones; `None` without such an input.
 pub fn input_text(doc: &Document, element: ElementId, name: &str) -> Option<String> {
     let (studio, values) = match copy_of(doc, element) {
@@ -1698,7 +1699,15 @@ pub fn input_text(doc: &Document, element: ElementId, name: &str) -> Option<Stri
                     String::new()
                 }
             }
-            (Resolved::Number(x), _) => {
+            (Resolved::Number(x), kind) => {
+                // A length in the document's units (2 in reads "2", not "50.8").
+                let x = match kind {
+                    InputKind::Value {
+                        kind: ValueKind::Length,
+                        ..
+                    } => x / doc.units.length.mm(),
+                    _ => x,
+                };
                 let s = format!("{x:.6}");
                 let s = s.trim_end_matches('0').trim_end_matches('.');
                 // (A tiny negative rounds to "-0".)

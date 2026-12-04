@@ -629,6 +629,18 @@ fn open_depth_dialog(world: &mut World, view: ViewId, points: Vec<[f64; 2]>) {
 }
 
 /// A length typed in a field: mm, or with a unit (mm, cm, m, in).
+/// A broken-out section's cut depth as typed (mm): a bare number in the drawing's `units`, or
+/// with its own unit; zero (the view's front) or more. The insert dialog and View properties
+/// read it alike.
+pub fn parse_depth(text: &str, units: cadrs_sketch::units::LengthUnit) -> Option<f64> {
+    let t = text.trim();
+    match t.parse::<f64>() {
+        Ok(n) => Some(n * units.mm()),
+        Err(_) => parse_mm(t),
+    }
+    .filter(|d| *d >= 0.0 && d.is_finite())
+}
+
 pub fn parse_mm(s: &str) -> Option<f64> {
     let s = s.trim();
     let (num, k) = if let Some(n) = s.strip_suffix("mm") {
@@ -655,21 +667,26 @@ fn apply_depth_dialog(world: &mut World) {
         return;
     };
     let mut qf = world.query::<(&Name, &bevy::text::EditableText)>();
-    let depth = qf
+    let text = qf
         .iter(world)
         .find(|(n, _)| n.as_str() == "broken-out-depth-field")
-        .map(|(_, t)| t.value().to_string());
-    // A bare number is in the drawing's units.
+        .map(|(_, t)| t.value().to_string())
+        .unwrap_or_default();
     let units = world
         .get_resource::<ActiveDocument>()
         .and_then(|doc| active_drawing(doc))
         .map(|(_, d)| d.style.units)
         .unwrap_or_default();
-    let depth = depth.and_then(|t| match t.trim().parse::<f64>() {
-        Ok(n) => Some(n * units.mm()),
-        Err(_) => parse_mm(&t),
-    });
-    let Some(depth) = depth else {
+    // (Refused as View properties refuses it, saying so; the dialog stays open.)
+    let Some(depth) = parse_depth(&text, units) else {
+        let theme = world.resource::<Theme>().clone();
+        let mut commands = world.commands();
+        cadrs_ui::show_toast(
+            &mut commands,
+            &theme,
+            tr("drawing-view-props-depth-invalid"),
+        );
+        world.flush();
         return;
     };
     let view = world

@@ -9,8 +9,9 @@
 //!   boundary itself moves the whole of it.
 //! - **Broken-out section**: as a spline crop, on its boundary. Its depth is in the view's
 //!   Properties.
-//! - **Break view**: each break line has a grip at its middle; it slides along the view, never
-//!   closer to its pair than the gap the break leaves on paper.
+//! - **Break view**: each break band's two lines have a grip at each end; a line slides along
+//!   the view, never closer to its pair than the gap the break leaves on paper, nor into
+//!   another band.
 //!
 //! Everything here works on sheet points (mm) and returns the edited [`View`]; the app saves it
 //! with one `SetView` (one undo step).

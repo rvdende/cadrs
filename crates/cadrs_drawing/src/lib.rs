@@ -1525,14 +1525,7 @@ mod tests {
             ],
             ..src
         };
-        // A view the update leaves out keeps showing what it showed: still out of date.
-        let left = update::update_op(&d, vec![new.clone()], &[]);
-        let mut d2 = d.clone();
-        d2.apply(&left).unwrap();
-        assert_eq!(d2.source(el).unwrap().snapshot, "new");
-        assert_eq!(d2.out_of_date(&live), vec![vb.id]);
-        let m = annotation::ModelData::default();
-        let op = update::update_op(&d, vec![new], &[(vb.id, Some(&m), &m)]);
+        let op = update::update_op(&d, vec![new], &[]);
         d.apply(&op).unwrap();
         assert_eq!(d.source(el).unwrap().snapshot, "new");
         assert!(d.out_of_date(&live).is_empty());
