@@ -84,6 +84,18 @@ Scenario(
         ExpectValue("sketch3d curves", 2),
         ExpectNear("sketch3d z", 10, 0.5),
         ExpectNear("sketch3d y", 55, 0.5),
+        // With Ctrl held a click lands on the surface itself: the middle of the patch that
+        // climbs from 0 and 10 mm to the corner at 20 is 7.5 mm up (the point lands on the
+        // facets the surface is drawn with, a little under it here).
+        Click(xyz(60, 20, 0)),
+        KeyDown("Ctrl"),
+        Click(xyz(20, 35, 7.5)),
+        KeyUp("Ctrl"),
+        Key("Enter"),
+        ExpectValue("sketch3d curves", 3),
+        ExpectNear("sketch3d z", 7.5, 2),
+        ExpectNear("sketch3d x", 20, 2),
+        ExpectNear("sketch3d y", 35, 2),
         Click(ui("sketch")),
         ExpectValue("errors", 0),
     ],

@@ -16,7 +16,8 @@
 //!   Several points also have a quarter ring for each axis (dragged, it turns them about it)
 //!   and a square past each arrow's tip (it scales them along it).
 //! - A box dragged from empty space selects the points in it; a point drawn onto a path or a
-//!   line joins it there, and one drawn onto a part's vertex or edge lands exactly on it.
+//!   line joins it there, and one drawn onto a part's vertex or edge lands exactly on it. With Ctrl held a point
+//!   lands on the face of a part under the pointer: a curve drawn on a body.
 //! - *G*, *R* and *S* move, turn and scale the selection as Blender does: the pointer sets how
 //!   far, X, Y or Z keeps it to an axis, a number typed is exact (after `=`, a move's number is
 //!   the coordinate to go to: G Z = 860), a click or Enter keeps it and Escape undoes it.
@@ -296,6 +297,15 @@ fn land(
     x.land_on(c, after, p)
 }
 
+/// How a click is placed: not rounded to the grid (Shift), kept to the plane through a point
+/// ([`locked`]), on the face under the pointer (Ctrl).
+#[derive(Clone, Copy)]
+struct Snap {
+    exact: bool,
+    lock: Option<[f64; 3]>,
+    on_face: bool,
+}
+
 /// Where a click at `at` puts a point: on a point of the sketch, else on the work plane through
 /// `through`, to a round number of mm at this zoom.
 fn place(
@@ -303,11 +313,21 @@ fn place(
     view: &ViewState,
     at: Vec2,
     through: Option<[f64; 3]>,
-    exact: bool,
     parts: &PartCache,
-    lock: Option<[f64; 3]>,
+    how: Snap,
 ) -> Option<([f64; 3], bool)> {
+    let Snap {
+        exact,
+        lock,
+        on_face,
+    } = how;
     let through = lock.or(through);
+    // With Ctrl held: on the face of a part under the pointer, where the eye sees it.
+    if on_face && let Some((.., t)) = crate::parts::pick_opaque_face(parts, view, at, None) {
+        let (o, d) = view.ray(at);
+        let p = o + d * t;
+        return Some(([p.x as f64, p.y as f64, p.z as f64], false));
+    }
     if let Some(p) = point_at(x, view, at, lock) {
         return Some((p, true));
     }
@@ -623,6 +643,7 @@ fn input(
     let view = &view.view;
     let over = crate::viewport::pointer_over_viewport(&hover, &q_area);
     let shift = held.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    let ctrl = held.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
     // The sketch as this frame's changes leave it.
     let mut x = x.clone();
     let before = x.clone();
@@ -805,11 +826,16 @@ fn input(
                     }
                     Tool::Pen => {
                         let lock = locked(mode, view);
-                        let landed = land(&mut x, view, at, lock);
+                        let snap = Snap {
+                            exact: shift,
+                            lock,
+                            on_face: ctrl,
+                        };
+                        let landed = (!ctrl).then(|| land(&mut x, view, at, lock)).flatten();
                         let through = mode.draft.last().map(|a| a.at);
-                        if let Some(p) = landed.or_else(|| {
-                            place(&x, view, at, through, shift, &cache, lock).map(|(p, _)| p)
-                        }) {
+                        if let Some(p) = landed
+                            .or_else(|| place(&x, view, at, through, &cache, snap).map(|(p, _)| p))
+                        {
                             let first = mode.draft.first().map(|a| a.at);
                             if through.is_some_and(|l| near(&l, &p)) {
                                 finish_path(&mut x, mode, false);
@@ -832,11 +858,16 @@ fn input(
                     }
                     tool => {
                         let lock = locked(mode, view);
-                        let landed = land(&mut x, view, at, lock);
+                        let snap = Snap {
+                            exact: shift,
+                            lock,
+                            on_face: ctrl,
+                        };
+                        let landed = (!ctrl).then(|| land(&mut x, view, at, lock)).flatten();
                         let through = x.pending.last().copied();
                         if let Some((p, joined)) = landed
                             .map(|p| (p, true))
-                            .or_else(|| place(&x, view, at, through, shift, &cache, lock))
+                            .or_else(|| place(&x, view, at, through, &cache, snap))
                         {
                             if through.is_some_and(|l| near(&l, &p)) {
                                 finish_curve(&mut x, tool);
@@ -944,9 +975,12 @@ fn input(
             view,
             *last_at,
             through,
-            shift,
             &cache,
-            locked(mode, view),
+            Snap {
+                exact: shift,
+                lock: locked(mode, view),
+                on_face: ctrl,
+            },
         )
     })
     .flatten();
