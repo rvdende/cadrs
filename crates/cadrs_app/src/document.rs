@@ -251,7 +251,7 @@ struct FeatureMenuFor(FeatureId);
 
 /// The gap around and between the floating panels, through which the 3D view (or the
 /// schematic, the board) shows.
-pub const PANEL_GAP: f32 = 8.0;
+pub const PANEL_GAP: f32 = 4.0;
 
 /// The top bar's height: its 32 px controls with room around them.
 const TOP_BAR_HEIGHT: f32 = 44.0;

@@ -294,7 +294,7 @@ impl DockPanel {
                         bottom: Val::Px(0.0),
                         right: Val::Px(-GRIP_WIDTH),
                         width: Val::Px(GRIP_WIDTH),
-                        padding: UiRect::left(Val::Px(2.0)),
+                        padding: UiRect::left(Val::Px(0.5)),
                         justify_content: JustifyContent::FlexStart,
                         align_items: AlignItems::Center,
                         display: if open { Display::Flex } else { Display::None },
