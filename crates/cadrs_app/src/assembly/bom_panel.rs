@@ -41,9 +41,7 @@ use cadrs_core::assembly::bom::{
     self, ApplyBomTemplate, Bom, BomColumn, BomOptions, BomRowKey, BomSettings, BomTemplate,
     BomView, SaveBomTemplate, SetBomSettings,
 };
-use cadrs_core::properties::{
-    GenerateMissingPartNumbers, PropertyKey, PropertyOwner, PropertyValue, SetProperties,
-};
+use cadrs_core::properties::{PropertyKey, PropertyOwner, PropertyValue, SetProperties};
 use cadrs_ui::ellipsis::Ellipsis;
 use cadrs_ui::i18n::{Translated, tr, tr_with};
 use cadrs_ui::inline_edit::{
@@ -1588,11 +1586,7 @@ fn generate_numbers(world: &mut World) {
         return;
     };
     let owners = bom.owners();
-    let plan = GenerateMissingPartNumbers {
-        owners: owners.clone(),
-    }
-    .plan(&world.resource::<ActiveDocument>().doc);
-    if run(world, &GenerateMissingPartNumbers { owners }) {
+    if let Some(plan) = crate::part_numbering::generate(world, owners, |w, c| run(w, c)) {
         let theme = world.resource::<Theme>().clone();
         let mut c = world.commands();
         let text = match plan.len() {
@@ -1711,12 +1705,7 @@ fn context_action(world: &mut World, for_: BomMenuFor, item: &str) {
                     crate::material_dialog::open_material_for(world, vec![row.key.owner])
                 }
                 "bom-row-part-number" => {
-                    run(
-                        world,
-                        &GenerateMissingPartNumbers {
-                            owners: vec![row.key.owner],
-                        },
-                    );
+                    crate::part_numbering::generate(world, vec![row.key.owner], |w, c| run(w, c));
                 }
                 "bom-row-switch-to" => super::menu::switch_to_owner(world, row.key.owner),
                 _ => {}

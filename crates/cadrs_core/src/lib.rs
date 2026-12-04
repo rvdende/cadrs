@@ -55,6 +55,7 @@ pub mod measure;
 pub mod move_doc;
 pub mod named_views;
 pub mod native;
+pub mod part_numbering;
 pub mod parts;
 pub mod pattern;
 pub mod pcb;

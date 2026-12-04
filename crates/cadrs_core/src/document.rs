@@ -33,7 +33,7 @@ pub struct Document {
     /// its instances' parts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub configured: Vec<crate::configuration::ConfiguredStudio>,
-    /// Custom property definitions, part numbering and BOM templates (P3B.6, see
+    /// Custom property definitions and BOM templates (P3B.6, see
     /// [`crate::properties`]).
     #[serde(
         default,

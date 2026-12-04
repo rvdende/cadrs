@@ -340,6 +340,7 @@ fn step6_part_number_syncs_both_ways() {
         &mut doc,
         &GenerateMissingPartNumbers {
             owners: vec![owner],
+            scheme: cadrs_core::part_numbering::NumberingScheme::default(),
         },
     )
     .unwrap();
