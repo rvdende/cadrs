@@ -21,7 +21,7 @@ use cadrs_core::import::SolidWorksImporter;
 use cadrs_core::preferences::{
     ColorScheme, DisplayChoice, FrameStatsMode, GizmoStyle, GridStyle, IconStyle, IpList, Language,
     McpAccess, MousePreset, OriginStyle, PeerList, PeerListError, Preferences, SPACE_MOUSE_SPEEDS,
-    ScrollDevice, SpaceMouseZoom, TOOLBAR_ROWS, TouchpadSwipe, UI_SCALES, ViewAction,
+    ScrollDevice, SpaceMouseZoom, TOOLBAR_ROWS, ToolbarStyle, TouchpadSwipe, UI_SCALES, ViewAction,
 };
 use cadrs_ui::i18n::{tr, tr_with};
 use cadrs_ui::{
@@ -225,6 +225,7 @@ impl PrefsDialog {
                 p.color_scheme = d.color_scheme;
                 p.ui_scale = d.ui_scale;
                 p.toolbar_rows = d.toolbar_rows;
+                p.toolbar_style = d.toolbar_style;
                 p.language = d.language;
                 p.grid = d.grid;
                 p.origin = d.origin;
@@ -628,6 +629,12 @@ fn groups(section: Section, s: &PrefsDialog, facts: &Facts) -> Vec<Group> {
                             tr("preferences-ui-scale"),
                             "size zoom",
                             scales,
+                        ),
+                        Row::new(
+                            "pref-toolbar-style",
+                            tr("preferences-toolbar-style"),
+                            "toolbar style buttons labels names text icons ribbon groups",
+                            options(ToolbarStyle::ALL, toolbar_style_label, p.toolbar_style),
                         ),
                         Row::new(
                             "pref-toolbar-rows",
@@ -1227,6 +1234,13 @@ fn gizmo_label(g: GizmoStyle) -> String {
     })
 }
 
+fn toolbar_style_label(s: ToolbarStyle) -> String {
+    tr(match s {
+        ToolbarStyle::Buttons => "preferences-toolbar-style-buttons",
+        ToolbarStyle::Labels => "preferences-toolbar-style-labels",
+    })
+}
+
 fn icon_style_label(s: IconStyle) -> String {
     tr(match s {
         IconStyle::Coloured => "preferences-icons-coloured",
@@ -1473,6 +1487,7 @@ fn previewed(base: Preferences, draft: &Preferences, kept: &Preferences) -> Pref
         color_scheme: draft.color_scheme,
         ui_scale: draft.ui_scale,
         toolbar_rows: draft.toolbar_rows,
+        toolbar_style: draft.toolbar_style,
         grid: draft.grid,
         origin: draft.origin,
         gizmo: draft.gizmo,
@@ -1562,6 +1577,10 @@ fn on_select(
     let change: Box<dyn FnOnce(&mut PrefsDialog) + Send + Sync> = match name.as_str() {
         "pref-ui-scale" => match UI_SCALES.get(i) {
             Some(&v) => Box::new(move |s| s.draft.ui_scale = v),
+            None => return,
+        },
+        "pref-toolbar-style" => match ToolbarStyle::ALL.get(i) {
+            Some(&v) => Box::new(move |s| s.draft.toolbar_style = v),
             None => return,
         },
         "pref-toolbar-rows" => match TOOLBAR_ROWS.clone().nth(i) {

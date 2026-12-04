@@ -401,6 +401,11 @@ impl MenuItem {
         self
     }
 
+    /// The item's name (what its [`MenuAction`] says).
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     /// Makes this item open a submenu (shown with an arrow).
     pub fn submenu(mut self, entries: Vec<MenuEntry>) -> Self {
         self.submenu = Some(entries);
@@ -461,6 +466,11 @@ impl Default for ItemLook {
 }
 
 impl Menu {
+    /// The menu's entries, to show as another menu's submenu.
+    pub fn into_entries(self) -> Vec<MenuEntry> {
+        self.entries
+    }
+
     pub fn new(name: impl Into<Cow<'static, str>>) -> Self {
         Self {
             name: name.into(),

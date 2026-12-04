@@ -562,6 +562,22 @@ coded_choice!(IconStyle {
     Mono => "mono",
 });
 
+/// How the toolbar shows its tools (Preferences › Interface › Toolbar style).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ToolbarStyle {
+    /// Icons alone, in rows ([`Preferences::toolbar_rows`]).
+    Buttons,
+    /// Each group's first tools with their names under them, over the group's name, which
+    /// opens a menu of all the group's tools.
+    #[default]
+    Labels,
+}
+
+coded_choice!(ToolbarStyle {
+    Buttons => "buttons",
+    Labels => "labels",
+});
+
 /// What the frame-stats panel at the 3D view's bottom left shows (Preferences › Interface).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum FrameStatsMode {
@@ -637,6 +653,9 @@ pub struct Preferences {
     /// How many rows of tools the toolbar has ([`TOOLBAR_ROWS`]).
     #[serde(default = "default_toolbar_rows")]
     pub toolbar_rows: u8,
+    /// Whether the toolbar's tools have their names under them ([`ToolbarStyle`]).
+    #[serde(default)]
+    pub toolbar_style: ToolbarStyle,
     #[serde(default)]
     pub color_scheme: ColorScheme,
     /// The last edition of the app's "What's new" notice the user has seen.
@@ -1036,6 +1055,7 @@ impl Default for Preferences {
             rotation_snap_tolerance_degrees: default_rotation_snap_tolerance_degrees(),
             ui_scale: 100,
             toolbar_rows: default_toolbar_rows(),
+            toolbar_style: ToolbarStyle::default(),
             color_scheme: ColorScheme::default(),
             whats_new_seen: 0,
             autoconnect_p2p: default_autoconnect(),
@@ -1412,6 +1432,7 @@ mod tests {
             rotation_snap_tolerance_degrees: 15.0,
             ui_scale: 125,
             toolbar_rows: 3,
+            toolbar_style: ToolbarStyle::Buttons,
             color_scheme: ColorScheme::Dark,
             whats_new_seen: 1,
             autoconnect_p2p: true,

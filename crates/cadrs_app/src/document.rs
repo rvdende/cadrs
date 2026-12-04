@@ -1718,6 +1718,14 @@ fn search_tools(tb: &mut ChildSpawnerCommands, t: &Theme) {
     });
 }
 
+/// The name of the group of tools that follow, `toolbar-group-<name>`: a toolbar with labels
+/// shows it under the group's first `featured` tools, with the menu of them all.
+pub(crate) fn tool_group(tb: &mut ChildSpawnerCommands, t: &Theme, name: &str, featured: usize) {
+    let key = format!("toolbar-group-{name}");
+    let label = tr(&key);
+    tb.spawn(cadrs_ui::toolbar_group(key, label, featured, t));
+}
+
 fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
     feature_list_toggle(tb, t);
     // P3G.2 (ER4.3): shown when the document references versions.
@@ -1729,6 +1737,7 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
         &[
             ("extrude", "extrude", false, "shell-tool-extrude"),
             ("revolve", "revolve", false, "shell-tool-revolve"),
+            ("hole", "hole", false, "shell-tool-hole"),
             ("sweep", "sweep", false, "shell-tool-sweep"),
             ("loft", "loft", false, "shell-tool-loft"),
             ("thicken", "thicken", true, "shell-tool-thicken"),
@@ -1741,7 +1750,6 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
             ("shell", "shell", false, "shell-tool-shell"),
             ("dome", "dome", false, "shell-tool-dome"),
             ("wrap", "wrap", false, "shell-tool-wrap"),
-            ("hole", "hole", false, "shell-tool-hole"),
             ("thread", "thread", false, "shell-tool-thread"),
             ("gear", "gear", false, "shell-tool-gear"),
             ("frame", "frame", false, "shell-tool-frame"),
@@ -1799,10 +1807,22 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
             ("derived", "link", false, "shell-tool-derived"),
         ],
     ];
+    // The groups' names (`cadrs_ui::toolbar_group`: shown under them in a toolbar with labels).
+    // and how many of their tools it shows: the others are in the group's menu (Create's
+    // Sweep, Loft and Thicken).
+    let group_names = [
+        ("create", 3),
+        ("modify", 4),
+        ("arrange", 4),
+        ("sheet-metal", 4),
+        ("custom", 4),
+        ("insert", 4),
+    ];
     for (i, group) in groups.iter().enumerate() {
         if i > 0 {
             tb.spawn(toolbar_separator(t));
         }
+        tool_group(tb, t, group_names[i].0, group_names[i].1);
         for (name, icon_name, dropdown, tip) in group.iter() {
             if *name == "fillet" {
                 edge_tool_button(tb, t);
@@ -1821,7 +1841,10 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
             if *name == "custom-feature" {
                 // #476: a Derived of the Part Studio that defines the feature, merged with parts.
                 tb.spawn((
-                    ToolButton::new(*name, *icon_name).tooltip(tr(tip)).build(t),
+                    ToolButton::new(*name, *icon_name)
+                        .tooltip(tr(tip))
+                        .caption(tr("toolbar-tool-custom-feature"))
+                        .build(t),
                     observe(|_: On<Activate>, mut commands: Commands| {
                         commands.queue(crate::derived_ui::begin_custom);
                     }),
@@ -1847,6 +1870,7 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                     ToolButton::new(*name, *icon_name)
                         .dropdown(true)
                         .tooltip(tr("shell-tool-patterns"))
+                        .caption(tr("toolbar-tool-pattern"))
                         .build(t),
                     // The toolbar clips its children: the menu opens at the button's lower left
                     // corner, on its own anchor, which gets the chosen item.
@@ -1869,30 +1893,30 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                                 at,
                                 pattern_menu().build(&theme),
                             );
+                            // (As an item of the menu picked in the group's menu comes.)
+                            let button = a.entity;
                             commands.entity(anchor).observe(
-                                |ev: On<MenuAction>, mut commands: Commands| {
-                                    let kind = match ev.item.as_str() {
-                                        "pattern-menu-linear" => {
-                                            cadrs_core::pattern::PatternKind::Linear
-                                        }
-                                        "pattern-menu-circular" => {
-                                            cadrs_core::pattern::PatternKind::Circular
-                                        }
-                                        "pattern-menu-curve" => {
-                                            cadrs_core::pattern::PatternKind::Curve
-                                        }
-                                        _ => return,
-                                    };
-                                    commands.queue(move |world: &mut World| {
-                                        crate::applied::begin(
-                                            world,
-                                            crate::applied::AppliedKind::Pattern(kind),
-                                        )
+                                move |ev: On<MenuAction>, mut commands: Commands| {
+                                    commands.trigger(cadrs_ui::ToolMenuPick {
+                                        entity: button,
+                                        item: ev.item.clone(),
                                     });
                                 },
                             );
                         },
                     ),
+                    cadrs_ui::ToolSubmenu(pattern_menu),
+                    observe(|ev: On<cadrs_ui::ToolMenuPick>, mut commands: Commands| {
+                        let kind = match ev.item.as_str() {
+                            "pattern-menu-linear" => cadrs_core::pattern::PatternKind::Linear,
+                            "pattern-menu-circular" => cadrs_core::pattern::PatternKind::Circular,
+                            "pattern-menu-curve" => cadrs_core::pattern::PatternKind::Curve,
+                            _ => return,
+                        };
+                        commands.queue(move |world: &mut World| {
+                            crate::applied::begin(world, crate::applied::AppliedKind::Pattern(kind))
+                        });
+                    }),
                 ));
                 continue;
             }
@@ -1972,6 +1996,7 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                     ToolButton::new(*name, *icon_name)
                         .dropdown(true)
                         .tooltip(tr("shell-tool-surfacing"))
+                        .caption(tr("shell-tool-thicken"))
                         .build(t),
                     // Its menu opens as the pointer comes over it, or on a click.
                     cadrs_ui::HoverMenu,
@@ -1992,28 +2017,29 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                                 at,
                                 surfacing_menu().build(&theme),
                             );
+                            // (As an item of the menu picked in the group's menu comes.)
+                            let button = a.entity;
                             commands.entity(anchor).observe(
-                                |ev: On<MenuAction>, mut commands: Commands| {
-                                    let kind = match ev.item.as_str() {
-                                        "surfacing-menu-thicken" => {
-                                            crate::applied::AppliedKind::Thicken
-                                        }
-                                        "surfacing-menu-fill" => crate::applied::AppliedKind::Fill,
-                                        "surfacing-menu-enclose" => {
-                                            crate::applied::AppliedKind::Enclose
-                                        }
-                                        "surfacing-menu-helix" => {
-                                            crate::applied::AppliedKind::Helix
-                                        }
-                                        _ => return,
-                                    };
-                                    commands.queue(move |world: &mut World| {
-                                        crate::applied::begin(world, kind)
+                                move |ev: On<MenuAction>, mut commands: Commands| {
+                                    commands.trigger(cadrs_ui::ToolMenuPick {
+                                        entity: button,
+                                        item: ev.item.clone(),
                                     });
                                 },
                             );
                         },
                     ),
+                    cadrs_ui::ToolSubmenu(surfacing_menu),
+                    observe(|ev: On<cadrs_ui::ToolMenuPick>, mut commands: Commands| {
+                        let kind = match ev.item.as_str() {
+                            "surfacing-menu-thicken" => crate::applied::AppliedKind::Thicken,
+                            "surfacing-menu-fill" => crate::applied::AppliedKind::Fill,
+                            "surfacing-menu-enclose" => crate::applied::AppliedKind::Enclose,
+                            "surfacing-menu-helix" => crate::applied::AppliedKind::Helix,
+                            _ => return,
+                        };
+                        commands.queue(move |world: &mut World| crate::applied::begin(world, kind));
+                    }),
                 ));
                 continue;
             }
@@ -2023,6 +2049,7 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                     ToolButton::new(*name, *icon_name)
                         .dropdown(true)
                         .tooltip(tr(tip))
+                        .caption(tr("shell-tool-move-face"))
                         .build(t),
                     // Its menu opens as the pointer comes over it, or on a click.
                     cadrs_ui::HoverMenu,
@@ -2043,27 +2070,34 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
                                 at,
                                 direct_edit_menu().build(&theme),
                             );
+                            // (As an item of the menu picked in the group's menu comes.)
+                            let button = a.entity;
                             commands.entity(anchor).observe(
-                                |ev: On<MenuAction>, mut commands: Commands| {
-                                    use cadrs_core::direct_edit::DirectEditKind;
-                                    let kind = match ev.item.as_str() {
-                                        "direct-edit-menu-move-face" => DirectEditKind::MoveFace,
-                                        "direct-edit-menu-delete-face" => {
-                                            DirectEditKind::DeleteFace
-                                        }
-                                        "direct-edit-menu-simplify" => DirectEditKind::Simplify,
-                                        _ => return,
-                                    };
-                                    commands.queue(move |world: &mut World| {
-                                        crate::applied::begin(
-                                            world,
-                                            crate::applied::AppliedKind::DirectEdit(kind),
-                                        )
+                                move |ev: On<MenuAction>, mut commands: Commands| {
+                                    commands.trigger(cadrs_ui::ToolMenuPick {
+                                        entity: button,
+                                        item: ev.item.clone(),
                                     });
                                 },
                             );
                         },
                     ),
+                    cadrs_ui::ToolSubmenu(direct_edit_menu),
+                    observe(|ev: On<cadrs_ui::ToolMenuPick>, mut commands: Commands| {
+                        use cadrs_core::direct_edit::DirectEditKind;
+                        let kind = match ev.item.as_str() {
+                            "direct-edit-menu-move-face" => DirectEditKind::MoveFace,
+                            "direct-edit-menu-delete-face" => DirectEditKind::DeleteFace,
+                            "direct-edit-menu-simplify" => DirectEditKind::Simplify,
+                            _ => return,
+                        };
+                        commands.queue(move |world: &mut World| {
+                            crate::applied::begin(
+                                world,
+                                crate::applied::AppliedKind::DirectEdit(kind),
+                            )
+                        });
+                    }),
                 ));
                 continue;
             }
@@ -2240,6 +2274,7 @@ fn edge_tool_button(tb: &mut ChildSpawnerCommands, t: &Theme) {
     tb.spawn((
         ToolButton::new("edge-tool", "fillet")
             .dropdown(true)
+            .caption(tr("shell-tool-fillet"))
             .build(t),
         EdgeToolButton,
         cadrs_ui::HoverMenu,
@@ -2300,15 +2335,26 @@ fn edge_tool_button(tb: &mut ChildSpawnerCommands, t: &Theme) {
 /// The Fillet and Chamfer button shows the icon of the tool it starts.
 pub(crate) fn sync_edge_tool_button(
     prefs: Res<crate::preferences_ui::LocalPreferences>,
-    buttons: Query<&Children, With<EdgeToolButton>>,
+    mut buttons: Query<(&Children, &mut cadrs_ui::ToolFace), With<EdgeToolButton>>,
     added: Query<(), Added<EdgeToolButton>>,
     mut icons: Query<&mut cadrs_ui::Icon>,
+    mut captions: Query<&mut Text, With<cadrs_ui::ToolCaption>>,
 ) {
     if !prefs.is_changed() && added.is_empty() {
         return;
     }
-    let (name, _) = edge_tool_names(prefs.0.edge_tool);
-    for children in &buttons {
+    let (name, label) = edge_tool_names(prefs.0.edge_tool);
+    let label = tr(label);
+    for (children, mut face) in &mut buttons {
+        // Its name under it, in a toolbar with labels, and in its group's menu.
+        face.set(&label);
+        for c in children.iter() {
+            if let Ok(mut text) = captions.get_mut(c)
+                && text.0 != face.label
+            {
+                text.0.clone_from(&face.label);
+            }
+        }
         // The tool's icon is the button's first child (its corner mark is another).
         if let Some(mut icon) = children.first().and_then(|c| icons.get_mut(*c).ok())
             && icon.name != name
@@ -2470,9 +2516,14 @@ fn assembly_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
             ),
         ],
     ];
+    // (Named positions stands alone, without a group's name.)
+    let group_names = ["", "mates", "relations", "assemble", "inspect"];
     for (i, group) in groups.iter().enumerate() {
         if i > 0 {
             tb.spawn(toolbar_separator(t));
+        }
+        if !group_names[i].is_empty() {
+            tool_group(tb, t, group_names[i], 4);
         }
         for (name, icon_name, tip) in group.iter() {
             if *name == "display-states" {

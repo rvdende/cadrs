@@ -32,7 +32,43 @@ pub struct ToolButton {
     selected: bool,
     force: Option<VisualState>,
     tooltip: Option<String>,
+    caption: Option<String>,
     icon_size: f32,
+}
+
+/// What a [`ToolButton`] is called under its icon ([`ToolbarLabels`]) and in its group's menu
+/// ([`toolbar_group`]), and its shortcut there.
+#[derive(Component, Debug, Clone, Default)]
+pub struct ToolFace {
+    pub label: String,
+    pub shortcut: Option<String>,
+    /// Its padding as an icon alone.
+    pad: f32,
+}
+
+/// A [`ToolButton`]'s label under its icon, shown with [`ToolbarLabels`].
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct ToolCaption;
+
+impl ToolFace {
+    /// Names the tool anew, from a text as a tooltip has it ("Fillet (Shift+F)").
+    pub fn set(&mut self, text: &str) {
+        let (label, shortcut) = face_of(text);
+        self.label = label;
+        self.shortcut = shortcut;
+    }
+}
+
+/// "Extrude (Shift+E)" is Extrude, with the shortcut Shift+E; "Import (a STEP file)" is Import.
+fn face_of(text: &str) -> (String, Option<String>) {
+    match text.split_once(" (") {
+        Some((label, rest)) => {
+            let inside = rest.trim_end_matches(')');
+            let shortcut = (!inside.contains(' ')).then(|| inside.to_string());
+            (label.to_string(), shortcut)
+        }
+        None => (text.to_string(), None),
+    }
 }
 
 impl ToolButton {
@@ -46,6 +82,7 @@ impl ToolButton {
             selected: false,
             force: None,
             tooltip: None,
+            caption: None,
             icon_size: 24.0,
         }
     }
@@ -83,6 +120,13 @@ impl ToolButton {
         self
     }
 
+    /// What the tool is called under its icon and in its group's menu, where its tooltip says
+    /// more than its name (or it has none).
+    pub fn caption(mut self, c: impl Into<String>) -> Self {
+        self.caption = Some(c.into());
+        self
+    }
+
     pub fn icon_size(mut self, px: f32) -> Self {
         self.icon_size = px;
         self
@@ -117,6 +161,20 @@ impl ToolButton {
         // Onshape's text tool buttons (Sketch, Insert) are semibold (`screens/05a`).
         let font = theme.font(theme.font_base, FontWeight::SEMIBOLD);
         let pad = if label.is_some() { 6.0 } else { 0.0 };
+        let (tip_label, shortcut) = self.tooltip.as_deref().map(face_of).unwrap_or_default();
+        // (A caption may be a tooltip's text too.)
+        let (label_text, shortcut) = match self.caption.as_deref().map(face_of) {
+            Some((l, s)) => (l, s.or(shortcut)),
+            None => (label.clone().unwrap_or(tip_label), shortcut),
+        };
+        let face = ToolFace {
+            label: label_text,
+            shortcut,
+            pad,
+        };
+        // (A button with a label of its own has it under its icon already.)
+        let caption = label.is_none().then(|| face.label.clone());
+        let caption_font = theme.font(theme.font_xs, FontWeight::MEDIUM);
         (
             Name::new(self.name.into_owned()),
             Node {
@@ -141,8 +199,24 @@ impl ToolButton {
             },
             crate::button::ToolTooltip,
             ButtonTooltip(self.tooltip),
+            face,
             Children::spawn(SpawnWith(move |p: &mut ChildSpawner| {
                 p.spawn((icon(icon_name, icon_size, fg), InheritFg, Pickable::IGNORE));
+                if let Some(c) = caption {
+                    p.spawn((
+                        Text::new(c),
+                        caption_font,
+                        TextColor(fg),
+                        TextLayout::no_wrap(),
+                        ToolCaption,
+                        Node {
+                            display: Display::None,
+                            ..default()
+                        },
+                        InheritFg,
+                        Pickable::IGNORE,
+                    ));
+                }
                 if let Some(l) = label {
                     p.spawn((
                         Text::new(l),
@@ -236,52 +310,427 @@ pub fn toolbar_grid(rows: ToolbarRows) -> Node {
     }
 }
 
-/// Lays the toolbars' tools out in [`ToolbarRows`] rows: when the number changes, and what
-/// is new in a toolbar.
-#[allow(clippy::type_complexity)]
-pub(crate) fn sync_toolbar_rows(
-    rows: Res<ToolbarRows>,
-    mut grids: Query<&mut Node, With<ToolbarGrid>>,
-    new_grids: Query<(), Added<ToolbarGrid>>,
-    mut items: Query<
-        (
-            Ref<ChildOf>,
-            &mut Node,
-            Option<Ref<ToolbarSpan>>,
-            Option<Ref<ToolbarLastRow>>,
+/// Whether the toolbars' tools have their names under them (the app sets it from the
+/// preference): then a group shows its first tools, large, over the group's name, which opens
+/// a menu of them all ([`toolbar_group`]); [`ToolbarRows`] is for the tools without names.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToolbarLabels(pub bool);
+
+impl Default for ToolbarLabels {
+    fn default() -> Self {
+        Self(true)
+    }
+}
+
+/// The rule between a toolbar's groups ([`toolbar_separator`]).
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct ToolbarSeparator;
+
+/// A group's name under its tools ([`toolbar_group`]), and how many of the group's tools show
+/// with [`ToolbarLabels`]: the others are in its menu.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct ToolbarGroup {
+    pub featured: usize,
+}
+
+/// On a [`ToolButton`] that only opens a menu of tools (a [`crate::HoverMenuOnly`]): the menu,
+/// which its group's menu shows as the tool's submenu, so the button needn't show with
+/// [`ToolbarLabels`]. An item picked there comes to the button as a [`ToolMenuPick`]; the
+/// button's own menu should send the same.
+#[derive(Component, Clone, Copy)]
+pub struct ToolSubmenu(pub fn() -> crate::Menu);
+
+/// An item of a tool's menu was picked ([`ToolSubmenu`]): `item` is its name.
+#[derive(EntityEvent, Debug, Clone)]
+pub struct ToolMenuPick {
+    pub entity: Entity,
+    pub item: String,
+}
+
+/// A tool not shown with [`ToolbarLabels`]: past its group's first, in the group's menu.
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub(crate) struct ToolbarCollapsed;
+
+/// A tool with its name under it, and a group's name.
+const LABELLED_HEIGHT: f32 = 50.0;
+const GROUP_HEIGHT: f32 = 20.0;
+
+/// The name of the group of tools that follow it in a [`ToolbarGrid`], up to the next
+/// separator. It shows with [`ToolbarLabels`], under the group, and opens a menu of all the
+/// group's tools: an item there does what the tool's button does.
+pub fn toolbar_group(
+    name: impl Into<Cow<'static, str>>,
+    label: impl Into<String>,
+    featured: usize,
+    theme: &Theme,
+) -> impl Bundle {
+    let visuals = Visuals {
+        background: StateColors::new(
+            Color::NONE,
+            theme.ghost_hover,
+            theme.ghost_active,
+            Color::NONE,
         ),
+        border: StateColors::all(Color::NONE),
+        foreground: StateColors::new(
+            theme.muted_foreground,
+            theme.foreground,
+            theme.foreground,
+            theme.tool_disabled_foreground,
+        ),
+        focus_ring: theme.focus_ring,
+    };
+    let fg = visuals.foreground.normal;
+    let font = theme.font(theme.font_xs, FontWeight::MEDIUM);
+    let label = label.into();
+    (
+        Name::new(name.into().into_owned()),
+        ToolbarGroup { featured },
+        Node {
+            display: Display::None,
+            height: Val::Px(GROUP_HEIGHT),
+            justify_self: JustifySelf::Stretch,
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            column_gap: Val::Px(3.0),
+            padding: UiRect::horizontal(Val::Px(4.0)),
+            border_radius: BorderRadius::all(Val::Px(theme.radius)),
+            ..default()
+        },
+        WidgetButton,
+        Hovered::default(),
+        TabIndex(0),
+        visuals,
+        InitState::default(),
+        // Its menu opens as the pointer comes over it, or on a click.
+        crate::HoverMenu,
+        crate::HoverMenuOnly,
+        Children::spawn(SpawnWith(move |p: &mut ChildSpawner| {
+            p.spawn((
+                Text::new(label),
+                font,
+                TextColor(fg),
+                TextLayout::no_wrap(),
+                InheritFg,
+                Pickable::IGNORE,
+            ));
+            p.spawn((icon("chevron-down", 12.0, fg), InheritFg, Pickable::IGNORE));
+        })),
+        bevy::ui_widgets::observe(open_group_menu),
+    )
+}
+
+/// What ends a group's tools: the next separator or group.
+type GroupEnd = Or<(With<ToolbarSeparator>, With<ToolbarGroup>)>;
+
+/// A tool as a group's menu lists it.
+type GroupTool<'a> = (
+    &'a ToolFace,
+    &'a Node,
+    Has<ToolbarCollapsed>,
+    Has<crate::HoverMenuOnly>,
+    Option<&'a ToolSubmenu>,
+);
+
+/// The tools of the group named by `caption`: the [`ToolButton`]s after it up to the next
+/// separator or group (one inside a plain node counts, as a button with a ▾ beside it). Not
+/// one that only opens a menu the group's can't show ([`ToolSubmenu`]): it always shows.
+fn group_tools(
+    caption: Entity,
+    parents: &Query<&ChildOf>,
+    children: &Query<&Children>,
+    ends: &Query<(), GroupEnd>,
+    faces: &Query<GroupTool>,
+) -> Vec<Entity> {
+    let Ok(siblings) = parents.get(caption).and_then(|p| children.get(p.parent())) else {
+        return Vec::new();
+    };
+    let listed = |e: Entity| {
+        faces.get(e).is_ok_and(|(_, n, collapsed, only, submenu)| {
+            (collapsed || n.display != Display::None) && (!only || submenu.is_some())
+        })
+    };
+    siblings
+        .iter()
+        .skip_while(|e| *e != caption)
+        .skip(1)
+        .take_while(|e| !ends.contains(*e))
+        .filter_map(|e| {
+            if faces.contains(e) {
+                return listed(e).then_some(e);
+            }
+            children.get(e).ok()?.iter().find(|c| listed(*c))
+        })
+        .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn open_group_menu(
+    ev: On<crate::HoverMenuRequested>,
+    parents: Query<&ChildOf>,
+    children: Query<&Children>,
+    ends: Query<(), GroupEnd>,
+    faces: Query<GroupTool>,
+    icons: Query<&crate::Icon>,
+    disabled: Query<(), With<bevy::ui::InteractionDisabled>>,
+    q: Query<(&ComputedNode, &UiGlobalTransform)>,
+    theme: Res<Theme>,
+    mut commands: Commands,
+) {
+    let tools = group_tools(ev.entity, &parents, &children, &ends, &faces);
+    if tools.is_empty() {
+        return;
+    }
+    let mut menu = crate::Menu::new("toolbar-group-menu").min_width(190.0);
+    // The items of the tools' own menus, and whose they are.
+    let mut picks: Vec<(String, Entity)> = Vec::new();
+    for (i, tool) in tools.iter().enumerate() {
+        let Ok((face, .., submenu)) = faces.get(*tool) else {
+            continue;
+        };
+        let mut item = crate::MenuItem::new(format!("toolbar-group-menu-{i}"), face.label.clone())
+            .disabled(disabled.contains(*tool));
+        // The tool's icon as it is now (a button that shows the tool picked last).
+        if let Some(icon) = children
+            .get(*tool)
+            .ok()
+            .and_then(|c| c.iter().find_map(|c| icons.get(c).ok()))
+        {
+            item = item.icon(icon.name.clone());
+        }
+        if let Some(s) = &face.shortcut {
+            item = item.shortcut(s.clone());
+        }
+        if let Some(submenu) = submenu {
+            let entries = (submenu.0)().into_entries();
+            picks.extend(entries.iter().filter_map(|e| match e {
+                crate::MenuEntry::Item(i) => Some((i.name().to_string(), *tool)),
+                _ => None,
+            }));
+            item = item.submenu(entries);
+        }
+        menu = menu.item(item);
+    }
+    // Under the group's name, from its left end.
+    let at = q.get(ev.entity).map_or(Vec2::ZERO, |(n, t)| {
+        let s = n.inverse_scale_factor();
+        let size = n.size() * s;
+        t.translation * s + Vec2::new(-size.x / 2.0, size.y / 2.0 + 2.0)
+    });
+    let anchor = crate::open_hover_menu(&mut commands, ev.entity, at, menu.build(&theme));
+    commands
+        .entity(anchor)
+        .observe(move |ev: On<crate::MenuAction>, mut commands: Commands| {
+            if let Some((_, entity)) = picks.iter().find(|(item, _)| *item == ev.item) {
+                commands.trigger(ToolMenuPick {
+                    entity: *entity,
+                    item: ev.item.clone(),
+                });
+                return;
+            }
+            let tool = ev
+                .item
+                .strip_prefix("toolbar-group-menu-")
+                .and_then(|i| i.parse::<usize>().ok())
+                .and_then(|i| tools.get(i).copied());
+            if let Some(entity) = tool {
+                commands.trigger(bevy::ui_widgets::Activate { entity });
+            }
+        });
+}
+
+/// Lays the toolbars' tools out: in [`ToolbarRows`] rows a column at a time, or with
+/// [`ToolbarLabels`] in one row of named tools over their groups' names. Again when either
+/// changes, and when a toolbar's tools do (new ones, one shown or hidden).
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+pub(crate) fn layout_toolbars(
+    rows: Res<ToolbarRows>,
+    labels: Res<ToolbarLabels>,
+    mut grids: Query<(&mut Node, Option<&Children>), With<ToolbarGrid>>,
+    new_grids: Query<
+        (),
         (
-            Without<ToolbarGrid>,
-            Or<(With<ToolbarSpan>, With<ToolbarLastRow>)>,
+            With<ToolbarGrid>,
+            Or<(Added<ToolbarGrid>, Changed<Children>)>,
         ),
     >,
+    // (One or the other: both read the tools' nodes.)
+    mut tools: ParamSet<(
+        Query<&ChildOf, (Changed<Node>, Without<ToolbarGrid>, Without<ToolCaption>)>,
+        Query<
+            (
+                &mut Node,
+                Option<&ToolbarSpan>,
+                Has<ToolbarLastRow>,
+                Has<ToolbarSeparator>,
+                Option<&ToolbarGroup>,
+                Has<ToolbarCollapsed>,
+                // (It only opens a menu, and one its group's menu can't show: never hidden.)
+                (Has<crate::HoverMenuOnly>, Has<ToolSubmenu>),
+                Option<&ToolFace>,
+                Option<&Children>,
+            ),
+            (Without<ToolbarGrid>, Without<ToolCaption>),
+        >,
+    )>,
+    mut captions: Query<&mut Node, (With<ToolCaption>, Without<ToolbarGrid>)>,
+    mut commands: Commands,
 ) {
-    let all = rows.is_changed() || !new_grids.is_empty();
-    let n = u16::from(rows.count());
-    if all {
-        for mut grid in &mut grids {
-            grid.grid_template_rows = RepeatedGridTrack::px(n, TOOL_ROW_HEIGHT);
-        }
+    let dirty = rows.is_changed()
+        || labels.is_changed()
+        || !new_grids.is_empty()
+        || tools.p0().iter().any(|p| grids.contains(p.parent()));
+    if !dirty {
+        return;
     }
-    for (parent, mut node, span, last) in &mut items {
-        let new = parent.is_changed()
-            || span.as_ref().is_some_and(|s| s.is_added())
-            || last.as_ref().is_some_and(|l| l.is_added());
-        if !(all || new) || !grids.contains(parent.parent()) {
-            continue;
-        }
-        if let Some(span) = span {
-            node.grid_row = GridPlacement::span(n);
-            node.height = Val::Px(rows.height() - span.inset);
-            if span.stack {
-                node.flex_direction = if n > 1 {
-                    FlexDirection::Column
-                } else {
-                    FlexDirection::Row
-                };
-            }
+    let mut items = tools.p1();
+    let n = u16::from(rows.count());
+    let labelled_height = LABELLED_HEIGHT + TOOL_ROW_GAP + GROUP_HEIGHT;
+    for (mut grid, children) in &mut grids {
+        let template = if labels.0 {
+            vec![
+                RepeatedGridTrack::px(1, LABELLED_HEIGHT),
+                RepeatedGridTrack::px(1, GROUP_HEIGHT),
+            ]
         } else {
-            node.grid_row = GridPlacement::start(n as i16);
+            RepeatedGridTrack::px(n, TOOL_ROW_HEIGHT)
+        };
+        if grid.grid_template_rows != template {
+            grid.grid_template_rows = template;
+        }
+        let Some(children) = children else {
+            continue;
+        };
+        // With labels: the column the next tool goes in, and the group being filled (its
+        // name, its first column, how many of its tools show, and may).
+        let mut column: i16 = 1;
+        let mut group: Option<(Entity, i16, usize, usize)> = None;
+        let mut groups = Vec::new();
+        for child in children.iter() {
+            let Ok((mut node, span, last, separator, caption, collapsed, menu, face, kids)) =
+                items.get_mut(child)
+            else {
+                continue;
+            };
+            let stays = menu.0 && !menu.1;
+            let mut want = node.clone();
+            let mut show_caption = false;
+            if let Some(caption) = caption {
+                groups.extend(group.replace((child, column, 0, caption.featured)));
+                continue;
+            }
+            // (Hidden by someone else: not a tool now.)
+            let hidden = node.display == Display::None && !collapsed;
+            if !labels.0 {
+                if collapsed {
+                    want.display = Display::Flex;
+                    commands.entity(child).remove::<ToolbarCollapsed>();
+                }
+                want.grid_column = GridPlacement::default();
+                want.align_self = AlignSelf::Auto;
+                if let Some(span) = span {
+                    want.grid_row = GridPlacement::span(n);
+                    want.height = Val::Px(rows.height() - span.inset);
+                    if span.stack {
+                        want.flex_direction = if n > 1 {
+                            FlexDirection::Column
+                        } else {
+                            FlexDirection::Row
+                        };
+                    }
+                } else if last {
+                    want.grid_row = GridPlacement::start(n as i16);
+                } else {
+                    want.grid_row = GridPlacement::default();
+                    if let Some(face) = face {
+                        want.flex_direction = FlexDirection::Row;
+                        want.height = Val::Px(TOOL_ROW_HEIGHT);
+                        want.min_width = Val::Px(TOOL_ROW_HEIGHT);
+                        want.padding = UiRect::horizontal(Val::Px(face.pad));
+                        want.row_gap = Val::ZERO;
+                    }
+                }
+            } else if hidden {
+                continue;
+            } else if separator {
+                groups.extend(group.take());
+                want.grid_column = GridPlacement::start(column);
+                want.grid_row = GridPlacement::start_span(1, 2);
+                want.height = Val::Px(labelled_height - span.map_or(0.0, |s| s.inset));
+                column += 1;
+            } else {
+                let past = group.is_some_and(|(_, _, shown, featured)| shown >= featured);
+                if past && face.is_some() && !stays {
+                    if !collapsed {
+                        node.display = Display::None;
+                        commands.entity(child).insert(ToolbarCollapsed);
+                    }
+                    continue;
+                }
+                if collapsed {
+                    want.display = Display::Flex;
+                    commands.entity(child).remove::<ToolbarCollapsed>();
+                }
+                want.grid_column = GridPlacement::start(column);
+                if let Some(span) = span {
+                    want.grid_row = GridPlacement::start_span(1, 2);
+                    want.height = Val::Px(labelled_height - span.inset);
+                    if span.stack {
+                        want.flex_direction = FlexDirection::Column;
+                    }
+                } else if last {
+                    want.grid_row = GridPlacement::start_span(1, 2);
+                    want.align_self = AlignSelf::End;
+                } else {
+                    want.grid_row = GridPlacement::start(1);
+                    if face.is_some() {
+                        want.flex_direction = FlexDirection::Column;
+                        want.height = Val::Px(LABELLED_HEIGHT);
+                        want.min_width = Val::Px(48.0);
+                        want.padding = UiRect::horizontal(Val::Px(6.0));
+                        want.row_gap = Val::Px(2.0);
+                        show_caption = true;
+                    }
+                }
+                column += 1;
+                if let Some(g) = &mut group {
+                    g.2 += 1;
+                }
+            }
+            if *node != want {
+                *node = want;
+            }
+            let display = if show_caption {
+                Display::Flex
+            } else {
+                Display::None
+            };
+            for kid in kids.into_iter().flatten() {
+                if let Ok(mut c) = captions.get_mut(*kid)
+                    && c.display != display
+                {
+                    c.display = display;
+                }
+            }
+        }
+        groups.extend(group);
+        // The groups' names: under their tools with labels, else not shown.
+        for child in children.iter() {
+            let Ok((mut node, .., Some(_), _, _, _, _)) = items.get_mut(child) else {
+                continue;
+            };
+            let mut want = node.clone();
+            match groups.iter().find(|g| g.0 == child) {
+                Some((_, start, shown, _)) if labels.0 && *shown > 0 => {
+                    want.display = Display::Flex;
+                    want.grid_column = GridPlacement::start_span(*start, *shown as u16);
+                    want.grid_row = GridPlacement::start(2);
+                }
+                _ => want.display = Display::None,
+            }
+            if *node != want {
+                *node = want;
+            }
         }
     }
 }
@@ -290,6 +739,7 @@ pub(crate) fn sync_toolbar_rows(
 pub fn toolbar_separator(theme: &Theme) -> impl Bundle {
     (
         Name::new("toolbar-separator"),
+        ToolbarSeparator,
         ToolbarSpan {
             inset: 6.0,
             stack: false,

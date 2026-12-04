@@ -218,8 +218,9 @@ pub use toast::{
     show_toast_for, toast_action,
 };
 pub use toolbar::{
-    Kbd, TOOL_ROW_GAP, TOOL_ROW_HEIGHT, ToolButton, ToolbarGrid, ToolbarLastRow, ToolbarRows,
-    ToolbarSpan, toolbar_grid, toolbar_separator,
+    Kbd, TOOL_ROW_GAP, TOOL_ROW_HEIGHT, ToolButton, ToolCaption, ToolFace, ToolMenuPick,
+    ToolSubmenu, ToolbarGrid, ToolbarGroup, ToolbarLabels, ToolbarLastRow, ToolbarRows,
+    ToolbarSeparator, ToolbarSpan, toolbar_grid, toolbar_group, toolbar_separator,
 };
 pub use tooltip::{Tooltip, TooltipFigure, TooltipStyle};
 pub use tree::{TreeItem, TreeRowToggle, TreeRowToggled, TreeToggle, tree_guide};
@@ -293,9 +294,10 @@ impl Plugin for CadrsUiPlugin {
             .init_resource::<PendingWork>()
             .init_resource::<PendingWhy>()
             .init_resource::<ToolbarRows>()
+            .init_resource::<ToolbarLabels>()
             .add_systems(
                 PostUpdate,
-                toolbar::sync_toolbar_rows.before(bevy::ui::UiSystems::Prepare),
+                toolbar::layout_toolbars.before(bevy::ui::UiSystems::Prepare),
             )
             .add_systems(
                 PreUpdate,

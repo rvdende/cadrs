@@ -109,6 +109,23 @@ preferences-interface = Interface
 # How large the interface is drawn (a percentage).
 preferences-ui-scale = UI scale
 preferences-toolbar-rows = Toolbar rows
+preferences-toolbar-style = Toolbar style
+preferences-toolbar-style-buttons = Buttons only
+preferences-toolbar-style-labels = Buttons with labels
+toolbar-group-create = Create
+toolbar-group-modify = Modify
+toolbar-group-arrange = Arrange
+toolbar-group-sheet-metal = Sheet metal
+toolbar-group-custom = Custom
+toolbar-group-insert = Insert
+toolbar-group-mates = Mates
+toolbar-group-relations = Relations
+toolbar-group-assemble = Assemble
+toolbar-group-inspect = Inspect
+toolbar-group-project = Project
+toolbar-group-draw = Draw
+toolbar-tool-pattern = Pattern
+toolbar-tool-custom-feature = Custom feature
 # The row that chooses the interface's language.
 preferences-language = Language
 # The row of display options (vertical sync): the monitor, not showing something.
