@@ -30,10 +30,10 @@ jobs:
     name: Build the site
     # Only main: a push there, or by hand, run on main.
     if: github.ref == 'refs/heads/main'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v4
 
       # Release builds of the app outgrew the runner's memory (16 GB) when the kernel grew (the
       # release's runners were lost mid-build, v0.2.10). With swap they run slower instead.
@@ -113,7 +113,7 @@ jobs:
   deploy:
     name: Deploy to GitHub Pages
     needs: build
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     permissions:
       pages: write
       id-token: write

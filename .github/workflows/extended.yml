@@ -1,7 +1,7 @@
 name: CI (extended)
 
 # The slower checks, on pushes to main and kernel-* branches, in the merge queue and by hand; not
-# on pull requests, whose checks are ci.yml's three (cargo fmt, cargo build, cargo test).
+# on pull requests, whose check is ci.yml's one job (cargo fmt, cargo build, cargo test).
 
 on:
   push:
@@ -29,10 +29,10 @@ jobs:
   # reference pages made from the code are checked by cadrs_app's docs_reference tests.
   docs:
     name: Docs
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: [self-hosted, linux, x64]
     timeout-minutes: 10
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v4
 
       - uses: taiki-e/install-action@v2
         with:
@@ -54,36 +54,23 @@ jobs:
   # package has no library), so the disk holds the one app.
   scenarios:
     name: Scenarios (no GPU)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: [self-hosted, linux, x64]
     timeout-minutes: 120
+    env:
+      # The runners share 24 of the machine's 32 threads and 46 GB (github-runners.slice); rustc
+      # takes up to 14 GB for cadrs_app, so eight compilers a job, two jobs at a time.
+      CARGO_BUILD_JOBS: 8
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v4
 
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h /
+      # Each runner keeps its own build folder from run to run, outside the checkout (which
+      # actions/checkout cleans), so cargo rebuilds only what a change touched.
+      - name: Build folder
+        run: echo "CARGO_TARGET_DIR=$HOME/ci-target/$RUNNER_NAME" >> "$GITHUB_ENV"
 
-      - name: System packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            cmake g++ pkg-config clang mold \
-            libwayland-dev libxkbcommon-dev libfontconfig1-dev
-
+      # The runners share one ~/.rustup: one installs a new toolchain while the other waits.
       - name: Rust toolchain
-        run: rustup toolchain install && rustc -V
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          key: scenarios
-
-      # So the fontconfig build script, and Bevy's text and UI crates with it, aren't built
-      # again on every runner (the script says why, and what it checks first).
-      - name: tools/ci/cache_is_current.sh
-        run: tools/ci/cache_is_current.sh
+        run: flock ~/.rustup/ci-install.lock rustup toolchain install && rustc -V
 
       - name: cargo test -r -p cadrs --no-default-features -F app-tests,gpu,profiler --test scenarios --no-run
         run: cargo test -r -p cadrs --no-default-features -F app-tests,gpu,profiler --test scenarios --no-run
@@ -98,25 +85,19 @@ jobs:
   # can't check.
   web:
     name: Check (browser)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: [self-hosted, linux, x64]
     timeout-minutes: 60
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v4
 
-      # clang and mold link the build scripts (.cargo/config.toml's host settings).
-      - name: System packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang mold
+      # Each runner keeps its own build folder from run to run, outside the checkout (which
+      # actions/checkout cleans), so cargo rebuilds only what a change touched.
+      - name: Build folder
+        run: echo "CARGO_TARGET_DIR=$HOME/ci-target/$RUNNER_NAME" >> "$GITHUB_ENV"
 
+      # The runners share one ~/.rustup: one installs a new toolchain while the other waits.
       - name: Rust toolchain
-        run: rustup toolchain install && rustc -V
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          key: web
+        run: flock ~/.rustup/ci-install.lock rustup toolchain install && rustc -V
 
       # With tools/web/build.sh's features: the WebGPU build, then the WebGL2 one.
       - name: cargo check --locked --target wasm32-unknown-unknown -p cadrs --no-default-features -F gpu,webgpu
@@ -130,7 +111,7 @@ jobs:
 
   macos:
     name: Build (macOS)
-    runs-on: blacksmith-6vcpu-macos-26
+    runs-on: macos-26
     # A cold build every time (the repository's cache space goes to the Linux jobs' caches),
     # which with cadmpeg comes close to two hours.
     timeout-minutes: 180
