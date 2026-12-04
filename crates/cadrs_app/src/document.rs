@@ -64,7 +64,6 @@ impl Plugin for DocumentPlugin {
             .add_systems(
                 Update,
                 (
-                    sync_edge_tool_button,
                     sync_search_tools,
                     finish_loading,
                     rebuild_tabs,
@@ -1633,11 +1632,11 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
             ("rib", "rib", false, "shell-tool-rib"),
         ],
         &[
-            // Fillet and Chamfer: one button ([`edge_tool_button`]).
-            ("fillet", "fillet", true, "shell-tool-fillet"),
-            ("shell", "shell", false, "shell-tool-shell"),
+            ("fillet", "fillet", false, "shell-tool-fillet"),
+            ("chamfer", "chamfer", false, "shell-tool-chamfer"),
             // A thread is cut or tapped into a part, so it modifies it.
             ("thread", "thread", false, "shell-tool-thread"),
+            ("shell", "shell", false, "shell-tool-shell"),
             ("draft", "draft", false, "shell-tool-draft"),
             ("dome", "dome", false, "shell-tool-dome"),
             ("wrap", "wrap", false, "shell-tool-wrap"),
@@ -1714,8 +1713,20 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
         }
         tool_group(tb, t, group_names[i].0, group_names[i].1);
         for (name, icon_name, dropdown, tip) in group.iter() {
-            if *name == "fillet" {
-                edge_tool_button(tb, t);
+            if *name == "fillet" || *name == "chamfer" {
+                let kind = if *name == "fillet" {
+                    crate::applied::AppliedKind::Fillet
+                } else {
+                    crate::applied::AppliedKind::Chamfer
+                };
+                tb.spawn((
+                    ToolButton::new(*name, *icon_name).tooltip(tr(tip)).build(t),
+                    observe(move |_: On<Activate>, mut commands: Commands| {
+                        commands.queue(move |world: &mut World| {
+                            crate::applied::begin(world, kind);
+                        });
+                    }),
+                ));
                 continue;
             }
             if *name == "extrude" {
@@ -2083,6 +2094,7 @@ fn sketch_button(tb: &mut ChildSpawnerCommands, t: &Theme) {
     tb.spawn((
         ToolButton::new("sketch", "sketch")
             .label(tr("common-sketch"))
+            .shortcut("Shift+S")
             .icon_size(18.0)
             .dropdown(true)
             .build(t),
@@ -2133,144 +2145,6 @@ fn sketch_button(tb: &mut ChildSpawnerCommands, t: &Theme) {
             },
         ),
     ));
-}
-
-/// The toolbar's Fillet and Chamfer button (`edge-tool`): it starts the one picked last
-/// ([`cadrs_core::preferences::EdgeTool`]) and shows its icon.
-#[derive(Component)]
-pub(crate) struct EdgeToolButton;
-
-fn edge_tool_names(tool: cadrs_core::preferences::EdgeTool) -> (&'static str, &'static str) {
-    use cadrs_core::preferences::EdgeTool;
-    match tool {
-        EdgeTool::Fillet => ("fillet", "shell-tool-fillet"),
-        EdgeTool::Chamfer => ("chamfer", "shell-tool-chamfer"),
-    }
-}
-
-fn edge_tool_kind(tool: cadrs_core::preferences::EdgeTool) -> crate::applied::AppliedKind {
-    use cadrs_core::preferences::EdgeTool;
-    match tool {
-        EdgeTool::Fillet => crate::applied::AppliedKind::Fillet,
-        EdgeTool::Chamfer => crate::applied::AppliedKind::Chamfer,
-    }
-}
-
-/// Fillet and Chamfer in one button. Its click starts the tool picked last; hovering it opens
-/// its menu at once, with that tool first, and a pick there starts the tool and makes it the
-/// button's. (No tooltip: the menu under the pointer names both.)
-fn edge_tool_button(tb: &mut ChildSpawnerCommands, t: &Theme) {
-    // (Fillet until [`sync_edge_tool_button`] has read the preference.)
-    tb.spawn((
-        ToolButton::new("edge-tool", "fillet")
-            .dropdown(true)
-            .caption(tr("shell-tool-fillet"))
-            .build(t),
-        EdgeToolButton,
-        cadrs_ui::HoverMenu,
-        observe(|_: On<Activate>, mut commands: Commands| {
-            commands.queue(|world: &mut World| {
-                cadrs_ui::close_all_menus(world);
-                let tool = world
-                    .resource::<crate::preferences_ui::LocalPreferences>()
-                    .0
-                    .edge_tool;
-                crate::applied::begin(world, edge_tool_kind(tool));
-            });
-        }),
-        observe(
-            |ev: On<cadrs_ui::HoverMenuRequested>,
-             q: Query<(&ComputedNode, &UiGlobalTransform)>,
-             prefs: Res<crate::preferences_ui::LocalPreferences>,
-             theme: Res<Theme>,
-             mut commands: Commands| {
-                use cadrs_core::preferences::EdgeTool;
-                let at = q.get(ev.entity).map_or(Vec2::ZERO, |(n, t)| {
-                    let s = n.inverse_scale_factor();
-                    let size = n.size() * s;
-                    t.translation * s + Vec2::new(-size.x / 2.0, size.y / 2.0 + 2.0)
-                });
-                // The button's tool first.
-                let mut tools = EdgeTool::ALL.to_vec();
-                tools.sort_by_key(|tool| *tool != prefs.0.edge_tool);
-                let mut menu = Menu::new("edge-tool-menu").min_width(150.0);
-                for tool in tools {
-                    let (name, label) = edge_tool_names(tool);
-                    menu = menu.item(
-                        MenuItem::new(format!("edge-tool-menu-{name}"), tr(label)).icon(name),
-                    );
-                }
-                let anchor =
-                    cadrs_ui::open_hover_menu(&mut commands, ev.entity, at, menu.build(&theme));
-                commands
-                    .entity(anchor)
-                    .observe(|ev: On<MenuAction>, mut commands: Commands| {
-                        begin_edge_tool(&mut commands, &ev.item);
-                    });
-            },
-        ),
-        // In its group's menu, Fillet and Chamfer are listed in its place.
-        cadrs_ui::ToolSubmenu(edge_tool_menu),
-        observe(|ev: On<cadrs_ui::ToolMenuPick>, mut commands: Commands| {
-            begin_edge_tool(&mut commands, &ev.item);
-        }),
-    ));
-}
-
-/// The Fillet and Chamfer button's tools, as its group's menu lists them.
-fn edge_tool_menu() -> Menu {
-    let mut menu = Menu::new("edge-tool-menu").min_width(150.0);
-    for tool in cadrs_core::preferences::EdgeTool::ALL {
-        let (name, label) = edge_tool_names(*tool);
-        menu = menu.item(MenuItem::new(format!("edge-tool-menu-{name}"), tr(label)).icon(name));
-    }
-    menu
-}
-
-/// An `edge-tool-menu-<tool>` item picked: the button starts that tool from now on, and now.
-fn begin_edge_tool(commands: &mut Commands, item: &str) {
-    let Some(tool) = item
-        .strip_prefix("edge-tool-menu-")
-        .and_then(cadrs_core::preferences::EdgeTool::from_code)
-    else {
-        return;
-    };
-    commands.queue(move |world: &mut World| {
-        crate::preferences_ui::set_edge_tool(world, tool);
-        crate::applied::begin(world, edge_tool_kind(tool));
-    });
-}
-
-/// The Fillet and Chamfer button shows the icon of the tool it starts.
-pub(crate) fn sync_edge_tool_button(
-    prefs: Res<crate::preferences_ui::LocalPreferences>,
-    mut buttons: Query<(&Children, &mut cadrs_ui::ToolFace), With<EdgeToolButton>>,
-    added: Query<(), Added<EdgeToolButton>>,
-    mut icons: Query<&mut cadrs_ui::Icon>,
-    mut captions: Query<&mut Text, With<cadrs_ui::ToolCaption>>,
-) {
-    if !prefs.is_changed() && added.is_empty() {
-        return;
-    }
-    let (name, label) = edge_tool_names(prefs.0.edge_tool);
-    let label = tr(label);
-    for (children, mut face) in &mut buttons {
-        // Its name under it, in a toolbar with labels, and in its group's menu.
-        face.set(&label);
-        for c in children.iter() {
-            if let Ok(mut text) = captions.get_mut(c)
-                && text.0 != face.label
-            {
-                text.0.clone_from(&face.label);
-            }
-        }
-        // The tool's icon is the button's first child (its corner mark is another).
-        if let Some(mut icon) = children.first().and_then(|c| icons.get_mut(*c).ok())
-            && icon.name != name
-        {
-            icon.name = name.into();
-        }
-    }
 }
 
 /// The Thicken button's menu: Thicken, Fill, Enclose and Helix (cadrs_icons has no fill or helix

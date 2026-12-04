@@ -33,6 +33,7 @@ pub struct ToolButton {
     force: Option<VisualState>,
     tooltip: Option<String>,
     caption: Option<String>,
+    shortcut: Option<String>,
     icon_size: f32,
 }
 
@@ -49,6 +50,27 @@ pub struct ToolFace {
 /// A [`ToolButton`]'s label under its icon, shown with [`ToolbarLabels`].
 #[derive(Component, Debug, Clone, Copy, Default)]
 pub struct ToolCaption;
+
+/// A [`ToolButton`]'s shortcut in its corner, shown with [`ToolbarLabels`].
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct ToolKey;
+
+/// The size of a [`ToolKey`]'s text.
+const KEY_FONT: f32 = 10.0;
+
+/// A shortcut as keys say it: "Shift+E" is ⇧E, "Ctrl+Alt+C" ⌃⌥C.
+pub fn key_glyphs(shortcut: &str) -> String {
+    shortcut
+        .split('+')
+        .map(|key| match key.trim() {
+            "Shift" => "⇧".to_string(),
+            "Ctrl" => "⌃".to_string(),
+            "Alt" => "⌥".to_string(),
+            "Cmd" | "Meta" => "⌘".to_string(),
+            k => k.to_uppercase(),
+        })
+        .collect()
+}
 
 impl ToolFace {
     /// Names the tool anew, from a text as a tooltip has it ("Fillet (Shift+F)").
@@ -83,6 +105,7 @@ impl ToolButton {
             force: None,
             tooltip: None,
             caption: None,
+            shortcut: None,
             icon_size: 24.0,
         }
     }
@@ -127,6 +150,12 @@ impl ToolButton {
         self
     }
 
+    /// The tool's shortcut ("Shift+S"), for a button whose tooltip or caption doesn't say it.
+    pub fn shortcut(mut self, s: impl Into<String>) -> Self {
+        self.shortcut = Some(s.into());
+        self
+    }
+
     pub fn icon_size(mut self, px: f32) -> Self {
         self.icon_size = px;
         self
@@ -167,6 +196,10 @@ impl ToolButton {
             Some((l, s)) => (l, s.or(shortcut)),
             None => (label.clone().unwrap_or(tip_label), shortcut),
         };
+        let shortcut = self.shortcut.or(shortcut);
+        let key = shortcut.as_deref().map(key_glyphs);
+        let key_font = theme.font(KEY_FONT, FontWeight::SEMIBOLD);
+        let key_color = theme.muted_foreground;
         let face = ToolFace {
             label: label_text,
             shortcut,
@@ -202,6 +235,25 @@ impl ToolButton {
             face,
             Children::spawn(SpawnWith(move |p: &mut ChildSpawner| {
                 p.spawn((icon(icon_name, icon_size, fg), InheritFg, Pickable::IGNORE));
+                // Its shortcut in its upper right corner, as a keyboard's keys say it (⇧E),
+                // shown with [`ToolbarLabels`].
+                if let Some(key) = key {
+                    p.spawn((
+                        Text::new(key),
+                        key_font,
+                        TextColor(key_color),
+                        TextLayout::no_wrap(),
+                        ToolKey,
+                        Node {
+                            position_type: PositionType::Absolute,
+                            top: Val::Px(1.0),
+                            right: Val::Px(3.0),
+                            display: Display::None,
+                            ..default()
+                        },
+                        Pickable::IGNORE,
+                    ));
+                }
                 if let Some(c) = caption {
                     p.spawn((
                         Text::new(c),
@@ -572,7 +624,15 @@ pub(crate) fn layout_toolbars(
     >,
     // (One or the other: both read the tools' nodes.)
     mut tools: ParamSet<(
-        Query<&ChildOf, (Changed<Node>, Without<ToolbarGrid>, Without<ToolCaption>)>,
+        Query<
+            &ChildOf,
+            (
+                Changed<Node>,
+                Without<ToolbarGrid>,
+                Without<ToolCaption>,
+                Without<ToolKey>,
+            ),
+        >,
         Query<
             (
                 &mut Node,
@@ -585,15 +645,22 @@ pub(crate) fn layout_toolbars(
                 (Has<crate::HoverMenuOnly>, Has<ToolSubmenu>),
                 Option<&ToolFace>,
                 Option<&Children>,
+                Option<&mut Visuals>,
             ),
-            (Without<ToolbarGrid>, Without<ToolCaption>),
+            (Without<ToolbarGrid>, Without<ToolCaption>, Without<ToolKey>),
         >,
     )>,
-    mut captions: Query<&mut Node, (With<ToolCaption>, Without<ToolbarGrid>)>,
+    // A tool's name under its icon, and its shortcut in its corner.
+    mut captions: Query<
+        (&mut Node, Has<ToolKey>),
+        (Or<(With<ToolCaption>, With<ToolKey>)>, Without<ToolbarGrid>),
+    >,
+    theme: Res<Theme>,
     mut commands: Commands,
 ) {
     let dirty = rows.is_changed()
         || labels.is_changed()
+        || theme.is_changed()
         || !new_grids.is_empty()
         || tools.p0().iter().any(|p| grids.contains(p.parent()));
     if !dirty {
@@ -623,8 +690,18 @@ pub(crate) fn layout_toolbars(
         let mut group: Option<(Entity, i16, usize, usize)> = None;
         let mut groups = Vec::new();
         for child in children.iter() {
-            let Ok((mut node, span, last, separator, caption, collapsed, menu, face, kids)) =
-                items.get_mut(child)
+            let Ok((
+                mut node,
+                span,
+                last,
+                separator,
+                caption,
+                collapsed,
+                menu,
+                face,
+                kids,
+                visuals,
+            )) = items.get_mut(child)
             else {
                 continue;
             };
@@ -702,7 +779,8 @@ pub(crate) fn layout_toolbars(
                     if face.is_some() {
                         want.flex_direction = FlexDirection::Column;
                         want.height = Val::Px(LABELLED_HEIGHT);
-                        want.min_width = Val::Px(48.0);
+                        // (Room for the shortcut beside the icon.)
+                        want.min_width = Val::Px(56.0);
                         want.padding = UiRect::horizontal(Val::Px(6.0));
                         want.row_gap = Val::Px(2.0);
                         show_caption = true;
@@ -713,26 +791,54 @@ pub(crate) fn layout_toolbars(
                     g.2 += 1;
                 }
             }
+            // With labels a tool is a key of its own: a faint fill and rim, and its shortcut
+            // in its corner.
+            let keyed = labels.0 && face.is_some();
+            let rim = Val::Px(if keyed { 1.0 } else { 0.0 });
+            if face.is_some() && want.border != UiRect::all(rim) {
+                want.border = UiRect::all(rim);
+            }
             if *node != want {
                 *node = want;
             }
-            let display = if show_caption {
-                Display::Flex
-            } else {
-                Display::None
+            if let (Some(mut v), Some(_)) = (visuals, face) {
+                let (fill, rim) = if keyed {
+                    (
+                        theme
+                            .ghost_hover
+                            .with_alpha(theme.ghost_hover.alpha() * 0.45),
+                        theme.border,
+                    )
+                } else {
+                    (Color::NONE, Color::NONE)
+                };
+                let mut colors = v.clone();
+                colors.background.normal = fill;
+                colors.background.disabled = fill;
+                colors.border = StateColors::all(rim);
+                if *v != colors {
+                    *v = colors;
+                }
+            }
+            let show = |key: bool| {
+                if if key { keyed } else { show_caption } {
+                    Display::Flex
+                } else {
+                    Display::None
+                }
             };
             for kid in kids.into_iter().flatten() {
-                if let Ok(mut c) = captions.get_mut(*kid)
-                    && c.display != display
+                if let Ok((mut c, key)) = captions.get_mut(*kid)
+                    && c.display != show(key)
                 {
-                    c.display = display;
+                    c.display = show(key);
                 }
             }
         }
         groups.extend(group);
         // The groups' names: under their tools with labels, else not shown.
         for child in children.iter() {
-            let Ok((mut node, .., Some(_), _, _, _, _)) = items.get_mut(child) else {
+            let Ok((mut node, .., Some(_), _, _, _, _, _)) = items.get_mut(child) else {
                 continue;
             };
             let mut want = node.clone();

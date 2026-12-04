@@ -142,8 +142,7 @@ Scenario(
         // Step 8: Fillet 1, 3 mm, where each lined slot meets its wall's inside face (seen
         // from above the other wall, into the channel).
         // (Fillet and Chamfer share a toolbar button: its menu opens on hover.)
-        Hover(ui("edge-tool")),
-        Click(ui("edge-tool-menu-fillet")),
+        Click(ui("fillet")),
         WaitFor("fillet-dialog"),
         Custom("view -90 55 33.5 -75 24.5 0.06"),
         Click(xyz(33.5, -75, 24.5)),
@@ -161,8 +160,7 @@ Scenario(
         Click(ui("fillet-dialog-accept")),
         // Step 9: Fillet 2, 1 mm, each collar's top outer edge.
         // (Fillet and Chamfer share a toolbar button: its menu opens on hover.)
-        Hover(ui("edge-tool")),
-        Click(ui("edge-tool-menu-fillet")),
+        Click(ui("fillet")),
         WaitFor("fillet-dialog"),
         Custom("view 65 20 35 -75 30 0.06"),
         Click(xyz(43, -75, 22)),

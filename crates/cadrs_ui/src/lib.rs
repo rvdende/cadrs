@@ -218,7 +218,7 @@ pub use toast::{
     show_toast_for, toast_action,
 };
 pub use toolbar::{
-    Kbd, TOOL_ROW_GAP, TOOL_ROW_HEIGHT, ToolButton, ToolCaption, ToolFace, ToolMenuPick,
+    Kbd, TOOL_ROW_GAP, TOOL_ROW_HEIGHT, ToolButton, ToolCaption, ToolFace, ToolKey, ToolMenuPick,
     ToolSubmenu, ToolbarGrid, ToolbarGroup, ToolbarLabels, ToolbarLastRow, ToolbarRows,
     ToolbarSeparator, ToolbarSpan, toolbar_grid, toolbar_group, toolbar_separator,
 };

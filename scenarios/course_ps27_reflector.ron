@@ -74,8 +74,7 @@ Scenario(
         // Step 4 (PS27.4): Fillet 1, 6 mm, 12 edges. Each vertical corner edge is picked from
         // the side it can be seen from, the floor edges from steeply above their wall.
         // (Fillet and Chamfer share a toolbar button: its menu opens on hover.)
-        Hover(ui("edge-tool")),
-        Click(ui("edge-tool-menu-fillet")),
+        Click(ui("fillet")),
         WaitFor("fillet-dialog"),
         Custom("view 67.5 40 40 -36 30 0.12"),
         Click(xyz(28, -7, 40)),
@@ -258,8 +257,7 @@ Scenario(
         Click(ui("extrude-dialog-accept")),
         // Step 11 (PS27.11): Fillet 2, 6 mm on the pocket's 4 vertical edges.
         // (Fillet and Chamfer share a toolbar button: its menu opens on hover.)
-        Hover(ui("edge-tool")),
-        Click(ui("edge-tool-menu-fillet")),
+        Click(ui("fillet")),
         WaitFor("fillet-dialog"),
         Custom("view 135 40 81.5 0 40 0.08"),
         Click(xyz(75, -16, 40)),

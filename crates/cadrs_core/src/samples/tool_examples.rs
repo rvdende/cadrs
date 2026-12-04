@@ -231,7 +231,7 @@ pub fn key(button: &str, label: &str) -> Option<String> {
         .into_iter()
         .chain(family)
         .collect()
-    } else if button == "edge-tool" || button.contains("-menu-") {
+    } else if button.contains("-menu-") {
         vec![slug]
     } else {
         Vec::new()
@@ -1924,7 +1924,6 @@ mod tests {
         );
         assert_eq!(key("sketch-constraints", "Pierce"), None);
         // A menu's items: the Part Studio's by what they say, the sketch's by their family.
-        assert_eq!(key("edge-tool", "Chamfer").as_deref(), Some("chamfer"));
         assert_eq!(
             key("pattern-menu-circular", "Circular pattern").as_deref(),
             Some("circular-pattern")

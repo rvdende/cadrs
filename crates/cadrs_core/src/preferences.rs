@@ -533,20 +533,6 @@ coded_choice!(GizmoStyle {
     WireCube => "wire-cube",
 });
 
-/// The tool of the toolbar's Fillet and Chamfer button: the one picked last from its menu, which
-/// its click starts and whose icon it shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum EdgeTool {
-    #[default]
-    Fillet,
-    Chamfer,
-}
-
-coded_choice!(EdgeTool {
-    Fillet => "fillet",
-    Chamfer => "chamfer",
-});
-
 /// How the icons of tools and features are drawn (Preferences › Interface › Icons).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum IconStyle {
@@ -742,9 +728,6 @@ pub struct Preferences {
     /// How tool and feature icons are drawn ([`IconStyle`]).
     #[serde(default)]
     pub icons: IconStyle,
-    /// The tool the toolbar's Fillet and Chamfer button starts ([`EdgeTool`]).
-    #[serde(default)]
-    pub edge_tool: EdgeTool,
     /// Experimental work, each flag off unless the user turns it on (Preferences › Feature
     /// flags).
     #[serde(default)]
@@ -1079,7 +1062,6 @@ impl Default for Preferences {
             space_mouse_speed: default_space_mouse_speed(),
             gizmo: GizmoStyle::default(),
             icons: IconStyle::default(),
-            edge_tool: EdgeTool::default(),
             feature_flags: FeatureFlags::default(),
             compute: ComputePreferences::default(),
         }
@@ -1456,7 +1438,6 @@ mod tests {
             space_mouse_speed: 150,
             gizmo: GizmoStyle::WireCube,
             icons: IconStyle::Mono,
-            edge_tool: EdgeTool::Chamfer,
             feature_flags: FeatureFlags {
                 social: true,
                 p2p_compute_use: true,

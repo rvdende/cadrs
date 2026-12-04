@@ -42,10 +42,8 @@ Scenario(
         Screenshot("04-sweep-from-the-menu"),
         Key("Escape"),
         Wait(5),
-        Hover(ui("toolbar-group-modify")),
-        WaitFor("edge-tool-menu-chamfer"),
-        Screenshot("05-modify-menu"),
-        Click(ui("edge-tool-menu-chamfer")),
+        // Chamfer has its own button; Shell is in Modify's menu.
+        Click(ui("chamfer")),
         WaitFor("chamfer-dialog"),
         Key("Escape"),
         Wait(5),
