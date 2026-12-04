@@ -697,6 +697,7 @@ shell-tool-boolean = Boole-bewerking (Verenig, Trek af, Sny)
 shell-tool-split = Verdeel
 shell-tool-transform = Transformeer
 shell-tool-composite-part = Saamgestelde onderdeel
+shell-tool-publish-geometry = Publiseer geometrie
 shell-tool-variable = Veranderlike
 shell-tool-sheet-metal-model = Plaatmetaalmodel
 shell-tool-custom-features = Voeg eie kenmerke by
@@ -1920,6 +1921,12 @@ model-flat-sketch-note = Die plat aansig bly oop terwyl 'n skets op die plat uit
 ## crates/cadrs_app/src/composite_ui.rs
 model-composite-parts = Onderdele en saamgestelde onderdele
 model-composite-closed = Geslote
+model-publish-name = Gepubliseerde naam
+model-publish-faces = Oppervlakke en vlakke
+model-publish-parts = Liggame
+model-publish-edges = Krommes en rande
+model-publish-sketches = Sketse
+model-publish-connectors = Koppelpunte
 
 ## crates/cadrs_app/src/revolve_dialog.rs
 model-revolve-full = Volledig

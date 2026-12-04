@@ -187,10 +187,23 @@ impl Rebuilder {
             .filter(|c| c.closed && sstate.part(c.part).is_some())
             .flat_map(|c| c.members.iter().copied())
             .collect();
+        // Issue #456: the packages picked (all of them with the whole Part Studio), and what
+        // they bring in.
+        let packages: Vec<&crate::publish::Published> = sstate
+            .published
+            .iter()
+            .filter(|p| d.selection.all || d.selection.packages.contains(&p.feature))
+            .collect();
+        let package_part = |p: PartId| packages.iter().any(|q| q.part == Some(p));
+        let package_sketch = |s: FeatureId| packages.iter().any(|q| q.sketches.contains(&s));
+        let package_connector = |c: FeatureId| packages.iter().any(|q| q.connectors.contains(&c));
         let selected: Vec<PartState> = sstate
             .parts
             .iter()
-            .filter(|p| d.includes_part(p.part.id) && !absorbed.contains(&p.part.id))
+            .filter(|p| {
+                (d.includes_part(p.part.id) || package_part(p.part.id))
+                    && !absorbed.contains(&p.part.id)
+            })
             .cloned()
             .collect();
         let missing = if d.selection.all {
@@ -202,6 +215,12 @@ impl Rebuilder {
                 .filter(|p| sstate.part(**p).is_none())
                 .count()
         };
+        let missing_packages = d
+            .selection
+            .packages
+            .iter()
+            .filter(|f| !sstate.published.iter().any(|p| p.feature == **f))
+            .count();
         let mut taken: Vec<String> = next.parts.iter().map(|p| p.part.name.clone()).collect();
         let fail = |this: &mut Self, owned: &[BodyId], e: String| -> Result<Output, String> {
             for b in owned {
@@ -255,7 +274,7 @@ impl Rebuilder {
                     Ok(n) => n,
                     Err(e) => return fail(self, &owned, e),
                 };
-                let solid = match crate::brep::solid_of(
+                let mut solid = match crate::brep::solid_of(
                     &self.kernel,
                     b,
                     &names,
@@ -265,6 +284,16 @@ impl Rebuilder {
                     Ok(s) => s,
                     Err(e) => return fail(self, &owned, e),
                 };
+                // A package keeps its look (see-through magenta) downstream.
+                if package_part(sp.part.id) {
+                    solid.looks = sp
+                        .part
+                        .solid
+                        .looks
+                        .iter()
+                        .map(|(n, l)| (d.face_of(id, n, k), *l))
+                        .collect();
+                }
                 let mass = match self.kernel.mass_properties(b) {
                     Ok(m) => m,
                     Err(e) => return fail(self, &owned, e.to_string()),
@@ -317,7 +346,7 @@ impl Rebuilder {
                 let Some(sk) = f.sketch() else { continue };
                 let Some(plane) = sk.plane else { continue };
                 let nested = d.selection.all && sb.derived_sketches.iter().any(|x| x.id == f.id);
-                if !(d.includes_sketch(f.id) || nested) {
+                if !(d.includes_sketch(f.id) || nested || package_sketch(f.id)) {
                     continue;
                 }
                 let sid = derived_entity(id, f.id, k);
@@ -353,7 +382,7 @@ impl Rebuilder {
                 .filter(|f| matches!(f.kind, FeatureKind::MateConnector(_)))
             {
                 let owner = sstate.connector_owners.get(&f.id).copied();
-                if !d.includes_connector(f.id, owner) {
+                if !(d.includes_connector(f.id, owner) || package_connector(f.id)) {
                     continue;
                 }
                 let Some(frame) = sstate.connectors.get(&f.id) else {
@@ -366,6 +395,25 @@ impl Rebuilder {
                     next.connector_owners.insert(cid, d.part_of(id, o, k));
                 }
                 out.connectors.push((cid, label(&f.name)));
+            }
+            // The packages' curves (their edges), moved.
+            for q in packages.iter().filter(|q| q.curve) {
+                let Some(crate::surfacing::CurveGeom::Bspline(pieces)) =
+                    sstate.curves.get(&q.feature)
+                else {
+                    continue;
+                };
+                let cid = derived_entity(id, q.feature, k);
+                next.curves.insert(
+                    cid,
+                    crate::surfacing::CurveGeom::Bspline(
+                        pieces
+                            .iter()
+                            .map(|b| crate::publish::moved_bspline(m, b))
+                            .collect(),
+                    ),
+                );
+                out.curves.push((cid, label(&q.name)));
             }
         }
         // A derived board in the source comes across with its parts: each copy's board frame
@@ -455,6 +503,7 @@ impl Rebuilder {
             && out.sketches.is_empty()
             && out.planes.is_empty()
             && out.connectors.is_empty()
+            && out.curves.is_empty()
         {
             return fail(self, &owned, format!("{source} has nothing to derive"));
         }
@@ -472,6 +521,8 @@ impl Rebuilder {
             } else {
                 format!("{missing} derived parts no longer exist in {source}")
             })
+        } else if missing_packages > 0 {
+            Some(format!("A derived package no longer exists in {source}"))
         } else if !sb.errors.is_empty() {
             Some(format!("{source} has features that fail"))
         } else {

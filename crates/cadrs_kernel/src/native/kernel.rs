@@ -2756,6 +2756,61 @@ impl Kernel for NativeKernel {
         }))
     }
 
+    fn copy_faces(&mut self, body: BodyId, faces: &[FaceId]) -> Result<OpResult> {
+        if faces.is_empty() {
+            return Err(KernelError::InvalidParameter("No faces to copy".into()));
+        }
+        let src = self.get(body)?.clone();
+        let mut picked: Vec<usize> = Vec::with_capacity(faces.len());
+        for f in faces {
+            let i = f.0 as usize;
+            if i >= src.faces.len() {
+                return Err(KernelError::InvalidParameter(
+                    "A face to copy isn't on the body".into(),
+                ));
+            }
+            if !picked.contains(&i) {
+                picked.push(i);
+            }
+        }
+        let mut out = subset(&src, &picked, false);
+        out.shells.clear();
+        super::boolean::assemble_shells(&mut out)?;
+        let history = History {
+            modified: picked
+                .iter()
+                .enumerate()
+                .map(|(k, &i)| {
+                    (
+                        FaceId(k as u64),
+                        InputFace {
+                            body,
+                            face: FaceId(i as u64),
+                        },
+                    )
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let id = self.insert(out);
+        self.colored(Ok(OpResult {
+            bodies: vec![id],
+            history,
+        }))
+    }
+
+    fn edge_bspline(&self, body: BodyId, edge: EdgeId) -> Result<Bspline3> {
+        let b = self.get(body)?;
+        let e = b
+            .edges
+            .get(edge.0 as usize)
+            .ok_or_else(|| KernelError::InvalidParameter("The edge isn't on the body".into()))?;
+        if e.degenerate {
+            return Err(KernelError::InvalidParameter("The edge is a point".into()));
+        }
+        Ok(e.curve.to_nurbs(e.t[0], e.t[1]).to_bspline())
+    }
+
     fn split_solids(&mut self, body: BodyId) -> Result<Vec<OpResult>> {
         let b = self.get(body)?.clone();
         let mut out = Vec::new();

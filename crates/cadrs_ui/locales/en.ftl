@@ -1194,6 +1194,7 @@ shell-tool-boolean = Boolean (Union, Subtract, Intersect)
 shell-tool-split = Split
 shell-tool-transform = Transform
 shell-tool-composite-part = Composite part
+shell-tool-publish-geometry = Publish geometry
 shell-tool-variable = Variable
 shell-tool-sheet-metal-model = Sheet metal model
 shell-tool-custom-features = Add custom features
@@ -2869,6 +2870,12 @@ model-flat-sketch-note = The flat view stays open while a sketch on the flat pat
 model-composite-parts = Parts and composite parts
 # A checkbox: a closed composite part (its members can't be picked on their own).
 model-composite-closed = Closed
+model-publish-name = Published name
+model-publish-faces = Surfaces and faces
+model-publish-parts = Bodies
+model-publish-edges = Curves and edges
+model-publish-sketches = Sketches
+model-publish-connectors = Mate connectors
 # The Cut list dialog's checkbox: every frame member is listed, not only the parts picked.
 model-cut-list-all = All frame members
 # The Cut list dialog's list of parts, empty: what to pick.

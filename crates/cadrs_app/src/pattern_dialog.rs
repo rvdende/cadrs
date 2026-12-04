@@ -743,6 +743,7 @@ pub(crate) fn body(
             | FeatureKind::Helix(_)
             | FeatureKind::Fill(_)
             | FeatureKind::Enclose(_)
+            | FeatureKind::Publish(_)
             | FeatureKind::Thread(_)
             | FeatureKind::Rib(_)
             | FeatureKind::Gear(_)

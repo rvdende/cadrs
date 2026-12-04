@@ -697,6 +697,7 @@ shell-tool-boolean = ブーリアン（結合、減算、交差）
 shell-tool-split = 分割
 shell-tool-transform = 変換
 shell-tool-composite-part = 複合パーツ
+shell-tool-publish-geometry = ジオメトリを公開
 shell-tool-variable = 変数
 shell-tool-sheet-metal-model = 板金モデル
 shell-tool-custom-features = カスタムフィーチャーを追加
@@ -1920,6 +1921,12 @@ model-flat-sketch-note = 展開図上のスケッチを編集している間は�
 ## crates/cadrs_app/src/composite_ui.rs
 model-composite-parts = パーツと複合パーツ
 model-composite-closed = クローズ
+model-publish-name = 公開名
+model-publish-faces = サーフェスと面
+model-publish-parts = ボディ
+model-publish-edges = カーブとエッジ
+model-publish-sketches = スケッチ
+model-publish-connectors = 合致コネクタ
 
 ## crates/cadrs_app/src/revolve_dialog.rs
 model-revolve-full = 全周

@@ -313,20 +313,31 @@ fn draw_curve_features(
     let Some(el) = doc.as_deref().and_then(|d| d.active_element()) else {
         return;
     };
-    for f in el.features() {
-        if !matches!(
+    // The curve features', a package's edges (issue #456), and the packages' curves that
+    // Derived features brought in (under their own ids).
+    let own = el.features().iter().filter_map(|f| {
+        (matches!(
             f.kind,
             cadrs_core::FeatureKind::Helix(_)
                 | cadrs_core::FeatureKind::ProjectCurve(_)
                 | cadrs_core::FeatureKind::Sketch3d(_)
-        ) || el.sketch_visibility(f.id) == Some(false)
-        {
-            continue;
-        }
-        let Some(g) = cache.curves.get(&f.id) else {
+                | cadrs_core::FeatureKind::Publish(_)
+        ) && el.sketch_visibility(f.id) != Some(false))
+        .then_some(f.id)
+    });
+    let derived = el
+        .features()
+        .iter()
+        .filter(|f| el.sketch_visibility(f.id) != Some(false))
+        .filter_map(|f| cache.derived.get(&f.id))
+        .flat_map(|o| o.curves.iter().map(|(id, _)| *id))
+        .filter(|id| el.sketch_visibility(*id) != Some(false));
+    let ids: Vec<cadrs_core::FeatureId> = own.chain(derived).collect();
+    for id in ids {
+        let Some(g) = cache.curves.get(&id) else {
             continue;
         };
-        let p = Pick::Feature(f.id);
+        let p = Pick::Feature(id);
         for line in g.polylines() {
             let pts: Vec<Vec3> = line.into_iter().map(v3).collect();
             if highlight.is_hovered(p) {

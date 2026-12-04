@@ -697,6 +697,7 @@ shell-tool-boolean = 불리언 (합치기, 빼기, 교차)
 shell-tool-split = 분할
 shell-tool-transform = 변환
 shell-tool-composite-part = 복합 파트
+shell-tool-publish-geometry = 지오메트리 게시
 shell-tool-variable = 변수
 shell-tool-sheet-metal-model = 판금 모델
 shell-tool-custom-features = 사용자 지정 피처 추가
@@ -1920,6 +1921,12 @@ model-flat-sketch-note = 전개도의 스케치를 편집하는 동안 전개 �
 ## crates/cadrs_app/src/composite_ui.rs
 model-composite-parts = 파트 및 복합 파트
 model-composite-closed = 닫힘
+model-publish-name = 게시 이름
+model-publish-faces = 서피스 및 면
+model-publish-parts = 바디
+model-publish-edges = 커브 및 모서리
+model-publish-sketches = 스케치
+model-publish-connectors = 메이트 커넥터
 
 ## crates/cadrs_app/src/revolve_dialog.rs
 model-revolve-full = 전체

@@ -42,6 +42,7 @@ mod one_call_constructors;
 mod onshape_step;
 mod profile_gaps;
 mod profile_slit;
+mod publish;
 mod scratch_dump_replay;
 mod small_models;
 mod smlib_booleans;

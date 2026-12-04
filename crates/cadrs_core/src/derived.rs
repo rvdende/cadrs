@@ -23,7 +23,9 @@
 //!   parts) and **Include properties** (off: only the name, material and appearance come over).
 //!   A configured source is derived in the configuration picked for the feature
 //!   ([`DerivedFeature::configuration`]), else the one it shows ([`crate::configuration`]);
-//!   [`source_state`] builds it. cadrs Part Studios have no composite parts.
+//!   [`source_state`] builds it. A Publish geometry package of the source
+//!   ([`DerivedSelection::packages`], issue #456) is picked as one: its part, curve, sketches
+//!   and mate connectors come in together.
 //! - **Identity.** Derived geometry is namespaced like pattern instances: a derived part's id is
 //!   `(the Derived feature, a hash of the source part and the copy)` ([`derived_part`]), its
 //!   faces are `FaceOrigin::Instance { of: source op, face: source face, instance: copy }` under
@@ -86,6 +88,10 @@ pub struct DerivedSelection {
     /// Mate connector features.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connectors: Vec<FeatureId>,
+    /// Publish geometry packages (issue #456), by their feature in the source: each brings in
+    /// its part, curve, sketches and mate connectors ([`crate::publish::Published`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub packages: Vec<FeatureId>,
 }
 
 impl Default for DerivedSelection {
@@ -96,6 +102,7 @@ impl Default for DerivedSelection {
             sketches: Vec::new(),
             planes: Vec::new(),
             connectors: Vec::new(),
+            packages: Vec::new(),
         }
     }
 }
@@ -108,6 +115,7 @@ impl DerivedSelection {
             && self.sketches.is_empty()
             && self.planes.is_empty()
             && self.connectors.is_empty()
+            && self.packages.is_empty()
     }
 }
 
@@ -654,6 +662,10 @@ pub struct DerivedOutput {
     pub sketches: Vec<(FeatureId, String)>,
     pub planes: Vec<(FeatureId, String)>,
     pub connectors: Vec<(FeatureId, String)>,
+    /// The curves of the packages it brought in (issue #456), each under an id of its own in
+    /// `Build::curves`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub curves: Vec<(FeatureId, String)>,
     /// A derived board's copies: each copy's board part and
     /// where its board frame is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

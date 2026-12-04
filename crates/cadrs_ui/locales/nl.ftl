@@ -697,6 +697,7 @@ shell-tool-boolean = Booleaanse bewerking (Verenigen, Aftrekken, Doorsnijden)
 shell-tool-split = Splitsen
 shell-tool-transform = Transformeren
 shell-tool-composite-part = Samengesteld onderdeel
+shell-tool-publish-geometry = Geometrie publiceren
 shell-tool-variable = Variabele
 shell-tool-sheet-metal-model = Plaatwerkmodel
 shell-tool-custom-features = Aangepaste features toevoegen
@@ -1920,6 +1921,12 @@ model-flat-sketch-note = De uitslagweergave blijft open terwijl een schets op de
 ## crates/cadrs_app/src/composite_ui.rs
 model-composite-parts = Onderdelen en samengestelde onderdelen
 model-composite-closed = Gesloten
+model-publish-name = Gepubliceerde naam
+model-publish-faces = Oppervlakken en vlakken
+model-publish-parts = Lichamen
+model-publish-edges = Krommen en randen
+model-publish-sketches = Schetsen
+model-publish-connectors = Koppelconnectoren
 
 ## crates/cadrs_app/src/revolve_dialog.rs
 model-revolve-full = Volledig

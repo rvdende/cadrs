@@ -394,6 +394,9 @@ pub struct SavedState {
     connectors: Vec<(FeatureId, PlaneFrame)>,
     connector_owners: Vec<(FeatureId, PartId)>,
     composites: Vec<crate::transform::Composite>,
+    /// Issue #456.
+    #[serde(default)]
+    published: Vec<crate::publish::Published>,
     curves: Vec<(FeatureId, crate::surfacing::CurveGeom)>,
     derived: u32,
     derived_sketches: u32,
@@ -419,6 +422,7 @@ impl SavedState {
             connectors,
             connector_owners,
             composites,
+            published,
             curves,
             derived,
             derived_sketches,
@@ -435,6 +439,7 @@ impl SavedState {
             connectors: connectors.save(w),
             connector_owners: connector_owners.save(w),
             composites: composites.clone(),
+            published: published.clone(),
             curves: curves.save(w),
             derived: derived.save(w),
             derived_sketches: derived_sketches.save(w),
@@ -454,6 +459,7 @@ impl SavedState {
             connectors: Persist::load(self.connectors, r)?,
             connector_owners: Persist::load(self.connector_owners, r)?,
             composites: self.composites,
+            published: self.published,
             curves: Persist::load(self.curves, r)?,
             derived: Persist::load(self.derived, r)?,
             derived_sketches: Persist::load(self.derived_sketches, r)?,

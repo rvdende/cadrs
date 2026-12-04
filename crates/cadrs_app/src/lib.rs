@@ -112,6 +112,7 @@ pub mod plane_display;
 mod preferences_dialog;
 pub mod preferences_ui;
 pub mod properties_dialog;
+pub mod publish_ui;
 pub mod rebuild_indicator;
 pub mod rebuild_rows;
 pub mod reference_manager;
