@@ -1741,16 +1741,17 @@ fn part_studio_toolbar(tb: &mut ChildSpawnerCommands, t: &Theme) {
             ("sweep", "sweep", false, "shell-tool-sweep"),
             ("loft", "loft", false, "shell-tool-loft"),
             ("thicken", "thicken", true, "shell-tool-thicken"),
+            ("rib", "rib", false, "shell-tool-rib"),
         ],
         &[
             // Fillet and Chamfer: one button ([`edge_tool_button`]).
             ("fillet", "fillet", true, "shell-tool-fillet"),
             ("draft", "draft", false, "shell-tool-draft"),
-            ("rib", "rib", false, "shell-tool-rib"),
             ("shell", "shell", false, "shell-tool-shell"),
+            // A thread is cut or tapped into a part, so it modifies it.
+            ("thread", "thread", false, "shell-tool-thread"),
             ("dome", "dome", false, "shell-tool-dome"),
             ("wrap", "wrap", false, "shell-tool-wrap"),
-            ("thread", "thread", false, "shell-tool-thread"),
             ("gear", "gear", false, "shell-tool-gear"),
             ("frame", "frame", false, "shell-tool-frame"),
             ("frame-trim", "frame-trim", false, "shell-tool-frame-trim"),
