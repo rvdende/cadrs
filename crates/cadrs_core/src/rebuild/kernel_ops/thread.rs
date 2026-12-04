@@ -34,9 +34,9 @@ impl Rebuilder {
             x.major().ok_or("Unknown thread size")?,
             x.pitch_mm().ok_or("Unknown thread pitch")?,
         );
-        let section = groove(d, p, cyl.radius, cyl.external)?;
         // A cosmetic thread (#493) leaves the part as it is: it is only drawn
-        // (`crate::views::threads`), once its size is known to fit the cylinder.
+        // (`crate::views::threads`), so no groove is made; a size that doesn't match the
+        // cylinder is a warning, not an error.
         if x.cosmetic {
             return Ok(Output {
                 state: state.clone(),
@@ -52,6 +52,7 @@ impl Rebuilder {
                 uses: Vec::new(),
             });
         }
+        let section = groove(d, p, cyl.radius, cyl.external)?;
         // A pitch outside the edge, to the end of its length (less the groove's half width,
         // so the full thread is as long as asked) or a pitch past the cylinder's far end.
         let run_in = p;

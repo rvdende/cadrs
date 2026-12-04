@@ -863,6 +863,7 @@ fn drive_model_to(
             let mut ws = world.resource_mut::<super::update::Workspace>();
             ws.update_when_stale = Some(view);
             ws.drive_step = step;
+            ws.stale_before_drive = ws.stale.clone();
             true
         }
         Err(e) => {

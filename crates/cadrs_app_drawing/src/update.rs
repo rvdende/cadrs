@@ -117,9 +117,20 @@ pub struct Workspace {
     /// That change's undo step ([`cadrs_core::History::last_step`]): the update it brings joins
     /// it, so one undo takes back both, unless another step came in between.
     pub drive_step: Option<u64>,
+    /// The views already out of date when that change was made: its update leaves them for
+    /// the Update button, so the undo of the change doesn't take them back too.
+    pub stale_before_drive: Vec<ViewId>,
 }
 
 impl Workspace {
+    /// The model source of `el` as the workspace has it now, once it is known.
+    fn live_source(&self, el: ElementId) -> Option<&ModelSource> {
+        match self.assemblies.get(&el) {
+            Some(a) => a.source.as_ref(),
+            None => self.live.get(&el)?.source.as_ref(),
+        }
+    }
+
     /// The workspace's dependency hash of what a view of `r` shows, once it is known.
     pub fn live_hash(&self, r: &ObjectRef) -> Option<u64> {
         let el = ElementId(r.element);
@@ -324,6 +335,23 @@ fn track_workspace(
     }
     // A driving dimension's change shown as soon as the rebuild has it (the view goes out of
     // date); with every rebuild done and the view still current, there is nothing to show.
+    // A step since the driving dimension's change (its undo, or another edit): the update it
+    // brings no longer joins it, so it isn't waited for, and one under way that would have
+    // joined it is dropped (it would show the change undone; the views stay out of date).
+    let last = doc.history.last_step();
+    if ws.drive_step.is_some_and(|s| last != Some(s)) {
+        ws.drive_step = None;
+        ws.update_when_stale = None;
+        ws.stale_before_drive.clear();
+    }
+    if ws
+        .pending
+        .as_ref()
+        .and_then(|p| p.join)
+        .is_some_and(|s| last != Some(s))
+    {
+        ws.pending = None;
+    }
     if let Some(v) = ws.update_when_stale {
         let building = ws.live.values().any(|l| l.build.is_some())
             || ws.assemblies.values().any(|a| !a.builds.is_empty());
@@ -335,6 +363,7 @@ fn track_workspace(
         } else if !ws.stale.contains(&v) && !dirty && !building && ws.pending.is_none() {
             ws.update_when_stale = None;
             ws.drive_step = None;
+            ws.stale_before_drive.clear();
         }
     }
 }
@@ -361,7 +390,10 @@ fn start_update_of(world: &mut World, only: Option<uuid::Uuid>) {
         .iter()
         .copied()
         .filter(|id| {
-            only.is_none_or(|el| d.view(*id).is_some_and(|(_, v)| v.reference.element == el))
+            only.is_none_or(|el| {
+                d.view(*id).is_some_and(|(_, v)| v.reference.element == el)
+                    && !ws.stale_before_drive.contains(id)
+            })
         })
         .collect();
     if ws.pending.is_some() || (stale.is_empty() && (only.is_some() || ws.stale_boms.is_empty())) {
@@ -380,8 +412,8 @@ fn start_update_of(world: &mut World, only: Option<uuid::Uuid>) {
             )
         });
         if let Some(op) = op {
-            let join = world.resource_mut::<Workspace>().drive_step.take();
-            execute_update(world, drawing, op, join);
+            // (Only tables: never a driving dimension's update, which is of a studio's views.)
+            execute_update(world, drawing, op, None);
         }
         return;
     }
@@ -455,7 +487,15 @@ fn start_update_of(world: &mut World, only: Option<uuid::Uuid>) {
         .collect();
     views.extend(asm_views);
     let mut ws = world.resource_mut::<Workspace>();
-    let join = ws.drive_step.take();
+    // Only the update a driving dimension started joins its undo step: the Update button
+    // pressed before the rebuild has the change is an update of its own, and leaves the step
+    // for the one that shows it.
+    let join = if only.is_some() {
+        ws.stale_before_drive.clear();
+        ws.drive_step.take()
+    } else {
+        None
+    };
     ws.pending = Some(PendingUpdate {
         drawing,
         sources,
@@ -505,6 +545,19 @@ fn drive_update(world: &mut World) {
     let Some(p) = world.resource_mut::<Workspace>().pending.take() else {
         return;
     };
+    // The models changed while the views were projected (an undo, another edit): the update
+    // would show what they no longer are. Dropped; the views stay out of date and update
+    // from what the models are now.
+    {
+        let ws = world.resource::<Workspace>();
+        let moved = p.sources.iter().any(|s| {
+            ws.live_source(ElementId(s.element))
+                .is_some_and(|now| now.snapshot != s.snapshot || now.parts != s.parts)
+        });
+        if moved {
+            return;
+        }
+    }
     let Some(d) = world
         .get_resource::<ActiveDocument>()
         .and_then(|doc| doc.doc.element(p.drawing)?.drawing_data().cloned())

@@ -205,10 +205,24 @@ pub struct InsertViewState {
     pub scale_chosen: bool,
     /// The reference and configuration (as text) the scale was last fitted for.
     pub fitted_for: Option<(ObjectRef, String)>,
+    /// The fit being measured off the main thread (building the model can take a while): its
+    /// scale once there, for the reference and configuration of `fitted_for`.
+    pub fitting: Option<Fitting>,
     /// Each assembly's exploded views and named positions, and the one the view is to show
     /// (`None`: as assembled, #267).
     pub arrangements: Vec<(ElementId, Vec<(Arrangement, String)>)>,
     pub arrangement: Option<Arrangement>,
+}
+
+/// A first view's scale being measured off the main thread ([`InsertViewState::fitting`]):
+/// `Some` once measured (`Some(None)`: nothing of the model could be measured).
+#[derive(Debug, Clone, Default)]
+pub struct Fitting(std::sync::Arc<std::sync::Mutex<Option<Option<Scale>>>>);
+
+impl PartialEq for Fitting {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
 }
 
 impl Default for InsertViewState {
@@ -238,6 +252,7 @@ impl Default for InsertViewState {
             configs: Vec::new(),
             scale_chosen: false,
             fitted_for: None,
+            fitting: None,
             arrangements: Vec::new(),
             arrangement: None,
         }
@@ -1877,6 +1892,7 @@ fn fit_insert_scale(
         || insert.flat
         || insert.reference.is_none()
     {
+        insert.fitting = None;
         return;
     }
     // Refitted when another reference or configuration is picked.
@@ -1884,6 +1900,19 @@ fn fit_insert_scale(
         .reference
         .map(|r| (r, format!("{:?}", insert.instance_configuration())));
     if insert.fitted_for == key {
+        // The fit measured off the main thread, once it is there.
+        let done = insert
+            .fitting
+            .as_ref()
+            .and_then(|slot| slot.0.lock().ok()?.take());
+        if let Some(fitted) = done {
+            insert.fitting = None;
+            if let Some(s) = fitted
+                && insert.scale != s
+            {
+                insert.scale = s;
+            }
+        }
         return;
     }
     let Some(doc) = doc else {
@@ -1899,23 +1928,31 @@ fn fit_insert_scale(
         return;
     };
     insert.fitted_for = key;
+    insert.fitting = None;
     if !sheet.views.is_empty() {
         return;
     }
-    // A configured studio is measured as it is in the configuration picked.
-    let fitted = match insert.instance_configuration() {
-        Some(c) => cadrs_core::configuration::with_copy(&doc.doc, &c).and_then(|with| {
-            let mut r = r;
-            r.element = c.copy_id().0;
-            super::create_dialog::first_view_scale(&with, d, sheet, r)
-        }),
-        None => super::create_dialog::first_view_scale(&doc.doc, d, sheet, r),
-    };
-    if let Some(s) = fitted
-        && insert.scale != s
-    {
-        insert.scale = s;
-    }
+    // Measured off the main thread, as building the model (or placing a large assembly's
+    // parts) would hold up the app: picked up above once there. A configured studio is
+    // measured as it is in the configuration picked.
+    let fitting = Fitting::default();
+    insert.fitting = Some(fitting.clone());
+    let slot = fitting.0;
+    let (document, drawing, sheet) = (doc.doc.clone(), d.clone(), sheet.clone());
+    let configuration = insert.instance_configuration();
+    let _ = cadrs_core::background::spawn("drawing-fit", move || {
+        let fitted = match configuration {
+            Some(c) => cadrs_core::configuration::with_copy(&document, &c).and_then(|with| {
+                let mut r = r;
+                r.element = c.copy_id().0;
+                super::create_dialog::first_view_scale(&with, &drawing, &sheet, r)
+            }),
+            None => super::create_dialog::first_view_scale(&document, &drawing, &sheet, r),
+        };
+        if let Ok(mut s) = slot.lock() {
+            *s = Some(fitted);
+        }
+    });
 }
 
 /// A click with a view tool active.

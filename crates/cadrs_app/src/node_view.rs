@@ -3147,6 +3147,8 @@ struct HeaderConfiguration {
     element: ElementId,
     text: String,
     tip: String,
+    /// The language its tooltip is in: a change of language makes it again.
+    language: &'static str,
 }
 
 /// The longest configuration the header shows in full (characters; the rest is in the tooltip).
@@ -3181,6 +3183,7 @@ fn header_configuration(e: &cadrs_core::document::Element) -> Option<HeaderConfi
         element: e.id,
         text,
         tip: format!("{}\n{}", tip.join("\n"), tr("node-view-configuration-open")),
+        language: cadrs_ui::i18n::language(),
     })
 }
 
@@ -3203,7 +3206,12 @@ fn sync_header_preset(
     q_have: Query<(Entity, &HeaderConfiguration)>,
     mut commands: Commands,
 ) {
-    if !doc.is_changed() && !q_have.is_empty() {
+    if !doc.is_changed()
+        && !q_have.is_empty()
+        && q_have
+            .iter()
+            .all(|(_, h)| h.language == cadrs_ui::i18n::language())
+    {
         return;
     }
     let want = doc.active_element().and_then(header_configuration);

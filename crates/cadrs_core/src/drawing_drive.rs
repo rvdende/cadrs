@@ -264,7 +264,9 @@ pub fn command(doc: &Document, driver: Driver, value: f64) -> Option<Box<dyn cra
             };
             let mut x = x.clone();
             x.depth = value;
-            x.depth_expr = format!("{} mm", plain(value));
+            // In the workspace's units, as the person would have typed it there.
+            let unit = doc.units.length;
+            x.depth_expr = format!("{} {}", plain(value / unit.mm()), unit.symbol());
             Some(Box::new(SetExtrude {
                 element,
                 feature,
@@ -290,6 +292,7 @@ mod tests {
     #[test]
     fn a_typed_depth_reads_as_typed() {
         assert_eq!(plain(1.1 * 25.4), "27.94");
+        assert_eq!(plain(1.1 * 25.4 / 25.4), "1.1");
         assert_eq!(plain(12.0), "12");
         assert_eq!(plain(12.5), "12.5");
     }

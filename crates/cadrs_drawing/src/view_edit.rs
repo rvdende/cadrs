@@ -56,6 +56,9 @@ pub const GRIP_HALF: f64 = 0.9;
 /// The smallest a detail circle gets on paper (radius, mm).
 pub const MIN_DETAIL_RADIUS: f64 = 2.0;
 
+/// The smallest a crop or broken-out rectangle is dragged to, across, on the sheet (mm).
+pub const MIN_REGION: f64 = 2.0;
+
 fn dist(a: P2, b: P2) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
@@ -253,8 +256,9 @@ fn moved_boundary(
             let poly = b.polygon();
             let (corner, opposite) = (*poly.get(i)?, poly[(i + 2) % 4]);
             let c = shift(corner);
-            // A rectangle never folds over itself: the corner stays on its own side.
-            let min = 1e-3;
+            // A rectangle never folds over itself, nor shrinks to nothing: the corner stays on
+            // its own side, at least `MIN_REGION` (on the sheet) from the opposite one.
+            let min = MIN_REGION / view.scale.factor().max(1e-12);
             let fix = |c: f64, o: f64, was: f64| {
                 if (was - o).signum() * (c - o) < min {
                     o + (was - o).signum() * min
@@ -318,18 +322,36 @@ pub fn region_dragged(
             bo.boundary = moved_boundary(view, &bo.boundary, g, start, p)?;
         }
         RegionGrip::BreakLine { index, hi } => {
-            let b = v.breaks.get_mut(index)?;
-            let i = if b.vertical { 0 } else { 1 };
+            let this = *v.breaks.get(index)?;
+            let i = if this.vertical { 0 } else { 1 };
             let along = model_delta(view, start, p)[i];
             let gap = BREAK_GAP / view.scale.factor().max(1e-12);
-            let (lo0, hi0) = (b.lo.min(b.hi), b.lo.max(b.hi));
+            let (lo0, hi0) = (this.lo.min(this.hi), this.lo.max(this.hi));
+            // Nor does it reach into another band the same way: between them stays a gap.
+            let others = v
+                .breaks
+                .iter()
+                .enumerate()
+                .filter(|(j, o)| *j != index && o.vertical == this.vertical);
+            let ceiling = others
+                .clone()
+                .map(|(_, o)| o.lo.min(o.hi))
+                .filter(|lo| *lo >= hi0)
+                .fold(f64::INFINITY, f64::min)
+                - gap;
+            let floor = others
+                .map(|(_, o)| o.lo.max(o.hi))
+                .filter(|hi| *hi <= lo0)
+                .fold(f64::NEG_INFINITY, f64::max)
+                + gap;
             // The band always removes more than the gap it leaves, else it isn't a break.
             let min = gap * 1.05;
             let (lo, hi_) = if hi {
-                (lo0, (hi0 + along).max(lo0 + min))
+                (lo0, (hi0 + along).min(ceiling).max(lo0 + min))
             } else {
-                ((lo0 + along).min(hi0 - min), hi0)
+                ((lo0 + along).max(floor).min(hi0 - min), hi0)
             };
+            let b = v.breaks.get_mut(index)?;
             b.lo = lo;
             b.hi = hi_;
         }
@@ -477,7 +499,7 @@ mod tests {
         // Past the opposite corner it stops short instead of folding over.
         let folded = region_dragged(&v, None, hs[2].grip, at, [at[0] - 40.0, at[1]]).unwrap();
         let poly = folded.crop.unwrap().polygon();
-        assert!(poly[1][0] - poly[0][0] > 0.0);
+        assert!((poly[1][0] - poly[0][0] - MIN_REGION).abs() < 1e-9);
     }
 
     #[test]
@@ -567,6 +589,16 @@ mod tests {
             region_dragged(&v, None, lo.grip, lo.at, [lo.at[0] + 100.0, lo.at[1]]).unwrap();
         let b = squeezed.breaks[0];
         assert!(b.hi - b.lo > BREAK_GAP && b.hi - b.lo < BREAK_GAP * 1.1);
+        // Dragged into another band the same way, it stops a gap short of it.
+        v.breaks.push(Break {
+            vertical: true,
+            lo: 80.0,
+            hi: 90.0,
+        });
+        let crossed =
+            region_dragged(&v, None, hi.grip, hi.at, [hi.at[0] + 50.0, hi.at[1]]).unwrap();
+        assert!((crossed.breaks[0].hi - (80.0 - BREAK_GAP)).abs() < 1e-9);
+        assert_eq!((crossed.breaks[1].lo, crossed.breaks[1].hi), (80.0, 90.0));
     }
 
     #[test]
