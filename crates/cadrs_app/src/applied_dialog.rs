@@ -309,6 +309,11 @@ pub(crate) enum Role {
     ThreadDiameter,
     ThreadCustomPitch,
     ThreadHand,
+    // The Rib (`crate::rib_ui`).
+    RibCurves,
+    RibParts,
+    RibThickness,
+    RibDirection,
     /// The *All threads* buttons: every Thread of the studio cosmetic (true) or modelled.
     ThreadsAll(bool),
     // The Frame (`crate::frame_ui`).
@@ -996,6 +1001,8 @@ fn card(
         Role::FillEdges,
         Role::EncloseSurfaces,
         Role::ThreadEdge,
+        Role::RibCurves,
+        Role::RibParts,
         Role::FramePath,
         Role::FrameSketch,
         Role::FrameCorners,
@@ -2256,6 +2263,7 @@ fn on_select(ev: On<SelectChange>, q: Query<&Role>, mut commands: Commands) {
         Role::ThreadPitch => "Pitch",
         Role::ThreadEnd => "End type",
         Role::ThreadHand => "Direction",
+        Role::RibDirection => "Direction",
         Role::FrameFamily => "Profile",
         Role::FrameSize => "Size",
         Role::FrameAnchor => "Alignment",
@@ -3048,6 +3056,7 @@ pub fn toolbar_kind(name: &str) -> Option<AppliedKind> {
         "fill" => Some(AppliedKind::Fill),
         "enclose" => Some(AppliedKind::Enclose),
         "thread" => Some(AppliedKind::Thread),
+        "rib" => Some(AppliedKind::Rib),
         "gear" => Some(AppliedKind::Gear),
         "frame" => Some(AppliedKind::Frame),
         "sheet-metal-model" => Some(AppliedKind::SheetMetal),

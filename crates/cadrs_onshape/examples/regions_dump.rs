@@ -2,7 +2,9 @@
 //! (`CADRS_ONSHAPE_DUMP=<file>`), Derived features' sources included: finds a sketch whose
 //! regions are slow to work out.
 //!
-//! `cargo run -r -p cadrs_onshape --example regions_dump -- <file.ron>`
+//! `cargo run -r -p cadrs_onshape --example regions_dump -- <file.ron>`; with
+//! `CADRS_REGIONS_OF=<sketch name>` it also lists that sketch's regions: area, outline curves
+//! and each hole's curves.
 
 use cadrs_core::document::{Feature, FeatureKind};
 
@@ -24,6 +26,24 @@ fn walk(features: &[Feature], depth: usize) {
                 holes,
                 indent = depth * 2
             );
+            if std::env::var("CADRS_REGIONS_OF").is_ok_and(|n| n == f.name) {
+                for (i, r) in regions.iter().enumerate() {
+                    eprintln!(
+                        "  region {i}: area {:.1} outline {:?}",
+                        r.area(),
+                        r.curves
+                            .iter()
+                            .map(|c| format!("{c:?}"))
+                            .collect::<Vec<_>>()
+                    );
+                    for h in &r.hole_curves {
+                        eprintln!(
+                            "    hole {:?}",
+                            h.iter().map(|c| format!("{c:?}")).collect::<Vec<_>>()
+                        );
+                    }
+                }
+            }
         }
         if let FeatureKind::Derived(d) = &f.kind {
             eprintln!("{:indent$}{} (Derived):", "", f.name, indent = depth * 2);

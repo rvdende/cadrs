@@ -1315,6 +1315,8 @@ impl<'a> PartStudio<'a> {
         // disambiguation, which name neighbours).
         let mut direct: std::collections::BTreeSet<cadrs_sketch::CurveId> =
             std::collections::BTreeSet::new();
+        // The same, in the query's order.
+        let mut order: Vec<cadrs_sketch::CurveId> = Vec::new();
         // Which piece of a named line bounds the region: (the line, the curve crossing it at
         // the piece's end, -1 for the piece's start or +1 for its end).
         let mut ends: Vec<(cadrs_sketch::CurveId, cadrs_sketch::CurveId, f64)> = Vec::new();
@@ -1343,6 +1345,7 @@ impl<'a> PartStudio<'a> {
                     continue;
                 };
                 direct.insert(c);
+                order.push(c);
                 *times.entry(c).or_insert(0) += 1;
                 // The boundary edge's own disambiguation: the vertex at one of its ends, as
                 // the crossing of its curve with another (a line a circle cuts in pieces: the
@@ -1430,10 +1433,24 @@ impl<'a> PartStudio<'a> {
         }
         // Every edge named is a sketch curve, and together they close a region the sketch's
         // other curves now cut in pieces: all of them.
-        if entries == direct.len() {
-            let pieces = refs::pieces_of_split_region(sid, g, &direct);
-            if pieces.len() > 1 {
+        // (With the face's edges it names, imprinted.)
+        let imprinted: std::collections::BTreeSet<cadrs_sketch::CurveId> = curves
+            .iter()
+            .copied()
+            .filter(|c| cadrs_sketch::is_synthetic(*c))
+            .collect();
+        if entries == direct.len() + imprinted.len() {
+            let pieces = refs::pieces_of_split_region(sid, g, &direct, &imprinted, &order);
+            if !pieces.is_empty() {
                 by("pieces of a split region");
+                return Some(pieces);
+            }
+        }
+        // Named curves that close no region now and bound several pieces alike: all of them.
+        if entries == direct.len() {
+            let pieces = refs::pieces_with_most_named(sid, g, &direct, &sides);
+            if !pieces.is_empty() {
+                by("pieces with the most named");
                 return Some(pieces);
             }
         }
@@ -1595,6 +1612,7 @@ impl<'a> PartStudio<'a> {
                 "thicken" => self.thicken(f, &fid, &mut fr),
                 "enclose" => self.enclose(f, &fid, &mut fr),
                 "helix" => self.helix(f, &fid, &mut fr),
+                "rib" => self.rib(f, &fid, &mut fr),
                 "projectCurves" => self.project_curves(f, &fid, &mut fr),
                 "deleteFace" => self.delete_face(f, &fid, &mut fr),
                 "faceBlend" => self.face_blend(f, &fid, &mut fr),
@@ -1702,6 +1720,13 @@ impl<'a> PartStudio<'a> {
                 features: self.features.clone(),
                 sketches: self.sketches.clone(),
                 parts,
+                derived: self.derived.clone(),
+                studio: self
+                    .s
+                    .doc
+                    .element(self.el)
+                    .map(|e| e.features().to_vec())
+                    .unwrap_or_default(),
             },
         );
     }
@@ -2273,7 +2298,10 @@ impl<'a> PartStudio<'a> {
                     thickness1_expr: format!("{t1} mm"),
                     thickness2: t2,
                     thickness2_expr: format!("{t2} mm"),
-                    flip_wall: flag("flipWall"),
+                    // Onshape's thickness 1 is on the other side of the curve from cadrs's
+                    // (innerdoor_honda92's wall lands on Onshape's only so): its flip is
+                    // cadrs's default.
+                    flip_wall: !flag("flipWall"),
                     mid_plane: false,
                 };
             } else {
@@ -2307,14 +2335,32 @@ impl<'a> PartStudio<'a> {
         let mut lost = 0;
         for p in &entities {
             match p {
-                Pick::WholeSketch(s) => match self.features.get(s) {
-                    Some(id) => x.sketches.push(*id),
+                Pick::WholeSketch(s, outer) => match self.features.get(s) {
+                    Some(id) => match self.outer_regions(*id, *outer) {
+                        Some(rs) => x.regions.extend(rs),
+                        None => x.sketches.push(*id),
+                    },
                     None => lost += 1,
                 },
                 Pick::Query(q) => {
                     // The region inside a hole of the sketch's face, where the query can't
                     // be the region cadrs finds by its edges.
                     let mut rs = self.region_of(q);
+                    if std::env::var_os("CADRS_ONSHAPE_DEBUG_REGIONS").is_some() {
+                        eprintln!(
+                            "EXTRUDE REGION {}: {} region(s) {:?}, outline unnamed {}",
+                            f["name"],
+                            rs.len(),
+                            rs.iter()
+                                .map(|r| (
+                                    r.curves.len(),
+                                    (r.seed.x * 10.0).round() / 10.0,
+                                    (r.seed.y * 10.0).round() / 10.0
+                                ))
+                                .collect::<Vec<_>>(),
+                            !rs.is_empty() && self.outline_unnamed(q, &rs)
+                        );
+                    }
                     if !rs.is_empty() && self.outline_unnamed(q, &rs) {
                         let hole = match self.hole_region(q, &mut fr.notes, false) {
                             Some(r) => Some(r),
@@ -2901,6 +2947,26 @@ impl<'a> PartStudio<'a> {
 
     /// For a start offset up to an entity (a plane, or a flat face parallel to the sketch): how
     /// far its plane is from the sketch plane along the extrude's direction.
+    /// A whole-sketch pick with "filter inner loops" (`outer`) as the regions it keeps, when
+    /// it leaves some out (see [`refs::outer_regions`]).
+    pub(crate) fn outer_regions(
+        &self,
+        sketch: cadrs_core::FeatureId,
+        outer: bool,
+    ) -> Option<Vec<cadrs_core::document::RegionRef>> {
+        if !outer {
+            return None;
+        }
+        let g = &self
+            .s
+            .doc
+            .element(self.el)?
+            .feature(sketch)?
+            .sketch()?
+            .geometry;
+        refs::outer_regions(sketch, g)
+    }
+
     fn start_offset_to(&mut self, x: &ExtrudeFeature, f: &Value) -> Option<f64> {
         let sketch = x
             .regions

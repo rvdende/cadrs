@@ -996,7 +996,26 @@ fn nearest_end(pieces: &[Piece], p: &P2, within: f64) -> Option<(usize, bool)> {
         .map(|(_, f)| f)
 }
 
-/// Merges regions that share boundary pieces into faces (one cap per connected group).
+/// Whether a region's outline runs some piece both ways (a slit).
+fn has_slit(r: &Region2) -> bool {
+    loop_has_slit(&r.outer)
+}
+
+/// Whether a loop runs some piece both ways.
+fn loop_has_slit(l: &Loop2) -> bool {
+    let pieces: Vec<&Piece> = l.iter().collect();
+    pieces.iter().enumerate().any(|(i, a)| {
+        pieces[i + 1..].iter().any(|b| {
+            (a.start() - b.end()).norm() < JOIN
+                && (a.end() - b.start()).norm() < JOIN
+                && (a.at(0.5) - b.at(0.5)).norm() < JOIN
+        })
+    })
+}
+
+/// Merges regions that share boundary pieces into faces (one cap per connected group), and
+/// drops a piece one region's boundary runs both ways (a slit: a curve joining a loop inside
+/// the region to its outline), so that it bounds no side face.
 pub fn merge_regions(regions: &[Region2]) -> Result<Vec<MergedFace>> {
     let separate = || -> Vec<MergedFace> {
         regions
@@ -1008,7 +1027,7 @@ pub fn merge_regions(regions: &[Region2]) -> Result<Vec<MergedFace>> {
             })
             .collect()
     };
-    if regions.len() < 2 {
+    if regions.is_empty() || (regions.len() < 2 && !regions.iter().any(has_slit)) {
         return Ok(separate());
     }
     // Regions whose interiors overlap aren't a partition: leave them separate (the caller unites
@@ -1063,6 +1082,7 @@ pub fn merge_regions(regions: &[Region2]) -> Result<Vec<MergedFace>> {
             }
         }
     }
+    let slit: Vec<bool> = loops.iter().map(loop_has_slit).collect();
     // Cancel coincident pieces run in opposite directions.
     let mut dead = vec![false; pieces.len()];
     let mut any = false;
@@ -1071,7 +1091,8 @@ pub fn merge_regions(regions: &[Region2]) -> Result<Vec<MergedFace>> {
             continue;
         }
         for j in i + 1..pieces.len() {
-            if dead[j] || pieces[i].0 == pieces[j].0 {
+            // Pieces of one loop cancel only in a loop with a slit.
+            if dead[j] || (pieces[i].0 == pieces[j].0 && !slit[pieces[i].0]) {
                 continue;
             }
             let (a, b) = (&pieces[i].1, &pieces[j].1);

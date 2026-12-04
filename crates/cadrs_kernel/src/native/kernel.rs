@@ -494,16 +494,22 @@ impl NativeKernel {
     /// [`Kernel::joins`] from one boolean run (no retries when it leaves the union broken, and
     /// the union not kept for an Add): a question only, as a New's dialog asks it.
     pub fn joins_once(&mut self, a: BodyId, b: BodyId) -> Result<bool> {
-        if self.surely_apart(a, b)? || super::boolean::union_falls_apart(self.get(a)?, self.get(b)?)
-        {
+        if self.surely_apart(a, b)? || super::boolean::solids_apart(self.get(a)?, self.get(b)?) {
             return Ok(false);
         }
         let r = super::boolean::boolean_once(self, BoolOp::Union, a, &[b])?;
-        let joined = self.solid_count(r.bodies[0]).unwrap_or(2) == 1;
+        let joined = self.union_joins(a, b, r.bodies[0]);
         for x in r.bodies {
             self.release(x);
         }
         Ok(joined)
+    }
+
+    /// Whether `union`, of `a` and `b`, joined any of their solids: it has fewer than they
+    /// had between them.
+    fn union_joins(&self, a: BodyId, b: BodyId, union: BodyId) -> bool {
+        let n = |x: BodyId| self.solid_count(x).unwrap_or(1).max(1);
+        self.solid_count(union).unwrap_or(usize::MAX) < n(a) + n(b)
     }
 
     /// [`Kernel::overlaps`] from one boolean run, like [`Self::joins_once`].
@@ -2049,8 +2055,11 @@ impl Kernel for NativeKernel {
                 }
             }
         }
-        // With CADRS_DUMP_DIR set, a failed boolean leaves its inputs there.
-        if r.is_err() && crate::native::env_flag!("CADRS_DUMP_DIR") {
+        // With CADRS_DUMP_DIR set, a failed boolean leaves its inputs there (with
+        // CADRS_DUMP_BOOLEANS too, every boolean does).
+        if (r.is_err() || crate::native::env_flag!("CADRS_DUMP_BOOLEANS"))
+            && crate::native::env_flag!("CADRS_DUMP_DIR")
+        {
             dump("boolean-target", self.get(target)?, &format!("{op:?}"));
             for t in tools {
                 dump("boolean-tool", self.get(*t)?, &format!("{op:?}"));
@@ -3115,17 +3124,14 @@ impl Kernel for NativeKernel {
         // [`Kernel::joins`], its union kept when it is one solid (the union the rebuild asks for
         // next).
         if let Some((_, _, r)) = self.joined.iter().find(|(x, y, _)| *x == a && *y == b) {
-            return Ok(self.solid_count(r.bodies[0]).unwrap_or(2) == 1);
+            return Ok(self.union_joins(a, b, r.bodies[0]));
         }
-        // Sure to be several solids by their boxes (a window head of six blocks and the frame
-        // under one of them), or apart: no boolean.
-        if super::boolean::union_falls_apart(self.get(a)?, self.get(b)?)
-            || self.surely_apart(a, b)?
-        {
+        // No solid of one near any of the other by their boxes, or apart: no boolean.
+        if super::boolean::solids_apart(self.get(a)?, self.get(b)?) || self.surely_apart(a, b)? {
             return Ok(false);
         }
         let r = self.boolean(BoolOp::Union, a, &[b])?;
-        let joined = self.solid_count(r.bodies[0]).unwrap_or(2) == 1;
+        let joined = self.union_joins(a, b, r.bodies[0]);
         if joined {
             self.joined.push((a, b, r));
             if self.joined.len() > JOINED_KEPT {

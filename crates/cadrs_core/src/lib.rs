@@ -65,6 +65,7 @@ pub mod properties;
 pub mod rebuild;
 pub mod render;
 pub mod repair;
+pub mod rib;
 pub mod samples;
 pub mod section;
 pub mod shared;

@@ -47,8 +47,10 @@ fn main() {
         if std::env::var_os("CADRS_DUMP_PARTS").is_some() {
             for p in &b.parts {
                 eprintln!(
-                    "      part {:.1} mm³ {:?}",
+                    "      part {:.1} mm³ {:.1} mm² {} faces {:?}",
                     p.mass.as_ref().map_or(0.0, |m| m.volume),
+                    p.mass.as_ref().map_or(0.0, |m| m.surface_area),
+                    p.solid.faces.len(),
                     p.solid.bounds()
                 );
             }

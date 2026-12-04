@@ -2,7 +2,7 @@
 //! instantiates all of them in its own module at the bottom of this file.
 #![allow(dead_code, unused_macros)]
 
-use std::f64::consts::{FRAC_PI_4, PI, TAU};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 use cadrs_kernel::*;
 use nalgebra::{Point2, Point3, Translation3, UnitQuaternion, Vector3};
@@ -2908,6 +2908,69 @@ pub fn fillet_sections(k: &mut dyn Kernel) {
         volume(k, cyl) - 2.0 * std::f64::consts::PI * moment,
         1e-4,
     );
+    // A rim between a sphere and a plane (a hemisphere of radius 10 on its base): the ball of
+    // radius 2 touches the sphere above the rim, where the sphere leans in, so the section's
+    // corner is where the base and the sphere's tangent there meet, not the rim. The ball's
+    // centre is (√60, 2); it touches the sphere at 10/8 of that and the base below it. The
+    // tangent lines meet at an angle φ with cos φ = 1/4 (the sphere's tangent there leans by
+    // asin(1/4)), and a conic at the circle's rho sin(φ/2)/(1 + sin(φ/2)) is the round fillet.
+    let half = Profile::new(
+        front(),
+        vec![region(Loop {
+            curves: vec![
+                line(p(0.0, 0.0), p(10.0, 0.0)),
+                arc(p(0.0, 0.0), 10.0, 0.0, FRAC_PI_2),
+                line(p(0.0, 10.0), p(0.0, 0.0)),
+            ],
+        })],
+    );
+    let axis = Axis {
+        origin: Point3::origin(),
+        dir: Vector3::z_axis(),
+    };
+    let dome = one(k.revolve(&half, axis, TAU).unwrap());
+    close(volume(k, dome), TAU / 3.0 * 1000.0, 1e-6);
+    let rim = edges_at_height(k, dome, 0.0)[0].id;
+    let round = one(k.fillet(dome, &[rim], 2.0).unwrap());
+    let s = (0.25f64.acos() / 2.0).sin();
+    let conic = one(k
+        .fillet_with(
+            dome,
+            &[rim],
+            &FilletSpec {
+                profile: FilletProfile::Conic { rho: s / (1.0 + s) },
+                ..FilletSpec::radius(2.0)
+            },
+        )
+        .unwrap());
+    close(volume(k, conic), volume(k, round), 1e-6);
+    // A flatter conic takes more than the circle; it and the curvature section take less than
+    // the triangle between the contacts and the corner, turned about the axis.
+    let (c1, c2) = (p(60f64.sqrt() * 1.25, 2.5), p(60f64.sqrt(), 0.0));
+    let corner = p(c1.x + 2.5 * 0.25 / 0.25f64.mul_add(-0.25, 1.0).sqrt(), 0.0);
+    let triangle = 0.5 * ((c1 - corner).perp(&(c2 - corner))).abs();
+    let pappus = TAU * (c1.x + c2.x + corner.x) / 3.0 * triangle;
+    let rounded = volume(k, dome) - volume(k, round);
+    for (profile, least) in [
+        (FilletProfile::Conic { rho: 0.3 }, rounded),
+        (FilletProfile::Curvature { magnitude: 0.5 }, 0.0),
+    ] {
+        let b = one(k
+            .fillet_with(
+                dome,
+                &[rim],
+                &FilletSpec {
+                    profile,
+                    ..FilletSpec::radius(2.0)
+                },
+            )
+            .unwrap());
+        let taken = volume(k, dome) - volume(k, b);
+        assert!(
+            taken > least + 1e-3 && taken < pappus,
+            "{profile:?} took {taken}, the round {rounded}, the triangle {pappus}"
+        );
+    }
 }
 
 pub fn full_round(k: &mut dyn Kernel) {

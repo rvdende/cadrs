@@ -897,6 +897,7 @@ impl Feature {
             FeatureKind::FaceBlend(x) => x.problem().is_none(),
             FeatureKind::Fill(x) => x.problem().is_none(),
             FeatureKind::Thread(x) => x.problem().is_none(),
+            FeatureKind::Rib(x) => x.problem().is_none(),
             FeatureKind::Gear(x) => x.problem().is_none(),
             FeatureKind::Frame(x) => x.problem().is_none(),
             FeatureKind::FrameTrim(x) => x.problem().is_none(),
@@ -949,6 +950,7 @@ impl Feature {
             FeatureKind::FaceBlend(x) => x.problem(),
             FeatureKind::Fill(x) => x.problem(),
             FeatureKind::Thread(x) => x.problem(),
+            FeatureKind::Rib(x) => x.problem(),
             FeatureKind::Gear(x) => x.problem(),
             FeatureKind::Frame(x) => x.problem(),
             FeatureKind::FrameTrim(x) => x.problem(),
@@ -1197,6 +1199,7 @@ impl Feature {
             FeatureKind::FaceBlend(x) => x.parents().into_iter().for_each(&mut add),
             FeatureKind::Fill(x) => x.parents().into_iter().for_each(&mut add),
             FeatureKind::Thread(x) => x.parents().into_iter().for_each(&mut add),
+            FeatureKind::Rib(x) => x.parents().into_iter().for_each(&mut add),
             FeatureKind::Frame(x) => x.parents().into_iter().for_each(&mut add),
             FeatureKind::FrameTrim(x) => x.parents().into_iter().for_each(&mut add),
             FeatureKind::CutList(x) => x.parents().into_iter().for_each(&mut add),
@@ -1386,6 +1389,8 @@ pub enum FeatureKind {
     Fill(crate::surfacing::FillFeature),
     /// A modelled screw thread on a cylinder or in a hole ([`crate::thread`]).
     Thread(crate::thread::ThreadFeature),
+    /// A wall along sketch curves up to the part (Onshape's Rib).
+    Rib(crate::rib::RibFeature),
     /// Gear teeth, as a new part or cut into a face of one ([`crate::gear`]).
     Gear(crate::gear::GearFeature),
     /// Structural members along curves, one part each, joined at their corners (issue #266;
