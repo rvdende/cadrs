@@ -3,7 +3,8 @@
 // each boxed and pulled out of the plane with G, Y and a typed width, then the roof line, which
 // stays on the centre plane. In the isometric view five sections are drawn across them, each
 // click landing on a line (on its anchors, or anywhere along the sill). The lines and sections
-// all cross, so the body side is one smooth surface.
+// all cross, so the body side is one surface, creased along the shoulder until Smooth on the
+// shoulder's points rounds the sections over it.
 Scenario(
     start: Some("document"),
     steps: [
@@ -105,6 +106,23 @@ Scenario(
         Hover(xyz(60, 60, 0)),
         Wait(5),
         Screenshot("02-the-body-side"),
+        // The shoulder is a crease: each section turns a corner there. Smooth on each of its
+        // points rounds the sections over it.
+        Click(xyz(0, -34, 12)),
+        Click(ui("sketch-3d-smooth")),
+        Click(xyz(30, -34, 20)),
+        Click(ui("sketch-3d-smooth")),
+        Click(xyz(65, -34, 26)),
+        Click(ui("sketch-3d-smooth")),
+        Click(xyz(95, -34, 26)),
+        Click(ui("sketch-3d-smooth")),
+        Click(xyz(120, -34, 20)),
+        Click(ui("sketch-3d-smooth")),
+        ExpectValue("parts", 1),
+        Key("Escape"),
+        Hover(xyz(60, 60, 0)),
+        Wait(5),
+        Screenshot("03-a-rounded-shoulder"),
         Click(ui("sketch")),
         ExpectValue("errors", 0),
         ExpectValue("parts", 1),
