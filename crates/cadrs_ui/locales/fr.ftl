@@ -1891,6 +1891,11 @@ model-length = Longueur
 model-thread-custom = Personnalisé
 model-thread-cosmetic = Cosmétique
 model-thread-cosmetic-tip = Laisser la pièce lisse et seulement représenter le filetage, sur le modèle et dans les mises en plan, au lieu de l'usiner : bien plus léger à construire et à afficher
+model-thread-all = Tous les filetages
+model-thread-all-cosmetic = Cosmétique
+model-thread-all-cosmetic-tip = Rendre cosmétiques tous les filetages de ce Part Studio : pièces lisses, le filetage affiché en texture, rapides à reconstruire
+model-thread-all-modelled = Modélisé
+model-thread-all-modelled-tip = Usiner tous les filetages de ce Part Studio en rainure hélicoïdale
 
 ## crates/cadrs_app/src/flat_ui.rs
 model-flat-no-pattern = Le modèle de tôlerie n'a pas de mise à plat sur laquelle esquisser

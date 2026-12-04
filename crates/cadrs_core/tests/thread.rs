@@ -2,7 +2,9 @@
 //! into a shaft and into a hole, with volumes from the kernel.
 #![cfg(feature = "brep")]
 
-use cadrs_core::commands::{AddExtrude, AddFeature, AddSketch, EditSketch, SetExtrude};
+use cadrs_core::commands::{
+    AddExtrude, AddFeature, AddSketch, EditSketch, SetExtrude, SetThreadsCosmetic,
+};
 use cadrs_core::document::{Document, EdgeRef, ExtrudeFeature, FeatureKind, RegionRef};
 use cadrs_core::thread::{ThreadEnd, ThreadFeature};
 use cadrs_core::{ElementId, Feature, FeatureId, History, Part, rebuild};
@@ -364,4 +366,119 @@ fn a_cosmetic_thread_leaves_the_part_and_is_drawn() {
         (t.center[2] - 20.0).abs() < 1e-6 && t.axis[2] < -0.99,
         "{t:?}"
     );
+}
+
+/// #493: the Thread dialog's *All threads* button makes every thread of the studio cosmetic in
+/// one step (the shaft plain again), and back to modelled; undo restores the groove.
+#[test]
+fn all_threads_turn_cosmetic_and_back_in_one_step() {
+    let mut st = Studio::new();
+    let s = st.sketch(PlaneRef::Top, vec![circle(5.0)]);
+    st.extrude(ExtrudeFeature {
+        sketches: vec![s],
+        depth: 20.0,
+        depth_expr: "20 mm".into(),
+        ..Default::default()
+    });
+    let shaft = st.parts()[0].clone();
+    let plain = volume(&shaft);
+    st.add(
+        "Thread",
+        FeatureKind::Thread(ThreadFeature {
+            edge: Some(edge_near(&shaft, [5.0, 0.0, 20.0])),
+            length: 6.0,
+            length_expr: "6 mm".into(),
+            ..Default::default()
+        }),
+    );
+    let modelled = volume(&st.build().parts[0]);
+    assert!(
+        modelled < plain - 1.0,
+        "the groove is cut: {modelled} of {plain}"
+    );
+    let all = |cosmetic| SetThreadsCosmetic {
+        element: st.el,
+        cosmetic,
+    };
+    let cmd = all(true);
+    st.h.execute(&mut st.d, &cmd).unwrap();
+    assert!(close(volume(&st.build().parts[0]), plain, 1e-9));
+    // Nothing left to change: no empty step.
+    assert!(st.h.execute(&mut st.d, &cmd).is_err());
+    st.h.undo(&mut st.d);
+    assert!(close(volume(&st.build().parts[0]), modelled, 1e-9));
+    let cmd = all(true);
+    st.h.execute(&mut st.d, &cmd).unwrap();
+    let cmd = all(false);
+    st.h.execute(&mut st.d, &cmd).unwrap();
+    assert!(close(volume(&st.build().parts[0]), modelled, 1e-9));
+}
+
+/// How well the points `pts` on the thread's root follow a helix of `pitch` about −Z through
+/// the origin, right-handed (`right`) or left: 1 when every one lies on one, about 0 when they
+/// are spread round (the mean of their phases on the unit circle).
+fn on_helix(pts: &[[f64; 3]], pitch: f64, right: bool) -> f64 {
+    let tau = std::f64::consts::TAU;
+    let (mut c, mut s) = (0.0, 0.0);
+    for p in pts {
+        // Along the axis (−Z) and the angle about it (right-handed about −Z: from X toward −Y).
+        let t = -p[2];
+        let th = (-p[1]).atan2(p[0]);
+        let phase = t / pitch - if right { th / tau } else { -th / tau };
+        c += (tau * phase).cos();
+        s += (tau * phase).sin();
+    }
+    (c * c + s * s).sqrt() / pts.len() as f64
+}
+
+/// A Right-hand thread winds right-handed (a turn clockwise seen from its entry advances it
+/// into the part), a Left-hand one the other way: the points of the groove's root lie on the
+/// helix of that hand (the root's flat is a quarter pitch wide: its edges an eighth of a
+/// turn either side of it, so about 0.7). The cosmetic thread's texture draws the same
+/// helix.
+#[test]
+fn a_right_hand_thread_is_right_handed() {
+    for clockwise in [true, false] {
+        let mut st = Studio::new();
+        let s = st.sketch(PlaneRef::Top, vec![circle(5.0)]);
+        st.extrude(ExtrudeFeature {
+            sketches: vec![s],
+            depth: 20.0,
+            depth_expr: "20 mm".into(),
+            ..Default::default()
+        });
+        let shaft = st.parts()[0].clone();
+        st.add(
+            "Thread",
+            FeatureKind::Thread(ThreadFeature {
+                edge: Some(edge_near(&shaft, [5.0, 0.0, 20.0])),
+                length: 8.0,
+                length_expr: "8 mm".into(),
+                clockwise,
+                ..Default::default()
+            }),
+        );
+        let b = st.build();
+        assert!(b.errors.is_empty(), "{:?}", b.errors);
+        // M10x1.5's root: 10/2 − 5H/8.
+        let root = 5.0 - 5.0 / 8.0 * 3f64.sqrt() / 2.0 * 1.5;
+        // The shaft's top end is at z = 20: down from there.
+        let pts: Vec<[f64; 3]> = b.parts[0]
+            .solid
+            .positions
+            .iter()
+            .map(|p| [p[0], p[1], p[2] - 20.0])
+            .filter(|p| (p[0].hypot(p[1]) - root).abs() < 1e-3 && p[2] < -0.5 && p[2] > -6.0)
+            .collect();
+        assert!(pts.len() > 20, "{} points on the root", pts.len());
+        let (right, left) = (on_helix(&pts, 1.5, true), on_helix(&pts, 1.5, false));
+        assert!(
+            if clockwise {
+                right > 0.6 && left < 0.3
+            } else {
+                left > 0.6 && right < 0.3
+            },
+            "clockwise {clockwise}: right {right:.3}, left {left:.3}"
+        );
+    }
 }

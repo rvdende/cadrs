@@ -88,10 +88,13 @@ impl Rebuilder {
             r0: helix.r0,
             r1: helix.r1,
             height: helix.height,
+            // The kernel's turns are right-handed about the axis when positive, as a
+            // right-hand (clockwise) thread is: a turn clockwise seen from its entry advances
+            // it along `cyl.dir`, into the part (`a_right_hand_thread_is_right_handed`).
             turns: if helix.clockwise {
-                -helix.turns
-            } else {
                 helix.turns
+            } else {
+                -helix.turns
             },
             start_angle: helix.start_angle,
         };

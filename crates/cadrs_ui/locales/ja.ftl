@@ -1891,6 +1891,11 @@ model-length = 長さ
 model-thread-custom = カスタム
 model-thread-cosmetic = 表示のみ
 model-thread-cosmetic-tip = パーツを加工せずにねじを描画だけします（モデル上と図面で）。ねじを切るより構築も表示もずっと軽くなります
+model-thread-all = すべてのねじ
+model-thread-all-cosmetic = 表示のみ
+model-thread-all-cosmetic-tip = この Part Studio のすべてのねじを表示のみにします。パーツは加工せず、ねじをテクスチャで表示するので再構築が速くなります
+model-thread-all-modelled = モデル化
+model-thread-all-modelled-tip = この Part Studio のすべてのねじをらせん状の溝として切ります
 
 ## crates/cadrs_app/src/flat_ui.rs
 model-flat-no-pattern = 板金モデルにスケッチできる展開図がありません

@@ -1891,6 +1891,11 @@ model-length = Longitud
 model-thread-custom = Personalizado
 model-thread-cosmetic = Cosmética
 model-thread-cosmetic-tip = Dejar la pieza lisa y solo dibujar la rosca, en el modelo y en los dibujos, en lugar de cortarla: mucho más ligera de generar y de mostrar
+model-thread-all = Todas las roscas
+model-thread-all-cosmetic = Cosmética
+model-thread-all-cosmetic-tip = Hacer cosméticas todas las roscas de este Part Studio: piezas lisas con la rosca mostrada como textura, rápidas de regenerar
+model-thread-all-modelled = Modelada
+model-thread-all-modelled-tip = Cortar todas las roscas de este Part Studio como una ranura helicoidal
 
 ## crates/cadrs_app/src/flat_ui.rs
 model-flat-no-pattern = El modelo de chapa metálica no tiene desarrollo sobre el que dibujar un croquis

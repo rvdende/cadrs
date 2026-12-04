@@ -1891,6 +1891,11 @@ model-length = Lengte
 model-thread-custom = Pasgemaak
 model-thread-cosmetic = Kosmeties
 model-thread-cosmetic-tip = Laat die onderdeel glad en teken net die skroefdraad, op die model en in tekeninge, in plaas daarvan om dit te sny: baie ligter om te bou en te wys
+model-thread-all = Alle skroefdrade
+model-thread-all-cosmetic = Kosmeties
+model-thread-all-cosmetic-tip = Maak elke skroefdraad in hierdie Part Studio kosmeties: gladde onderdele met die skroefdraad as 'n tekstuur gewys, vinnig om te herbou
+model-thread-all-modelled = Gemodelleer
+model-thread-all-modelled-tip = Sny elke skroefdraad in hierdie Part Studio as 'n heliese groef
 
 ## crates/cadrs_app/src/flat_ui.rs
 model-flat-no-pattern = Die plaatmetaalmodel het geen plat uitleg om op te skets nie

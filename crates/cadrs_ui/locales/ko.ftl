@@ -1891,6 +1891,11 @@ model-length = 길이
 model-thread-custom = 사용자 지정
 model-thread-cosmetic = 표시만
 model-thread-cosmetic-tip = 파트를 가공하지 않고 나사산을 모델과 도면에 그리기만 합니다: 나사산을 깎는 것보다 생성과 표시가 훨씬 가볍습니다
+model-thread-all = 모든 나사산
+model-thread-all-cosmetic = 표시만
+model-thread-all-cosmetic-tip = 이 Part Studio의 모든 나사산을 표시만 합니다: 파트는 가공하지 않고 나사산을 텍스처로 보여 주므로 재생성이 빠릅니다
+model-thread-all-modelled = 모델링
+model-thread-all-modelled-tip = 이 Part Studio의 모든 나사산을 나선형 홈으로 깎습니다
 
 ## crates/cadrs_app/src/flat_ui.rs
 model-flat-no-pattern = 판금 모델에 스케치할 전개도가 없습니다

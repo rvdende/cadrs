@@ -1891,6 +1891,11 @@ model-length = Lengte
 model-thread-custom = Aangepast
 model-thread-cosmetic = Cosmetisch
 model-thread-cosmetic-tip = Het onderdeel glad laten en de schroefdraad alleen tekenen, op het model en in tekeningen, in plaats van hem te snijden: veel lichter om te bouwen en te tonen
+model-thread-all = Alle schroefdraden
+model-thread-all-cosmetic = Cosmetisch
+model-thread-all-cosmetic-tip = Elke schroefdraad in deze Part Studio cosmetisch maken: gladde onderdelen met de schroefdraad als textuur getoond, snel opnieuw te bouwen
+model-thread-all-modelled = Gemodelleerd
+model-thread-all-modelled-tip = Elke schroefdraad in deze Part Studio als schroefvormige groef snijden
 
 ## crates/cadrs_app/src/flat_ui.rs
 model-flat-no-pattern = Het plaatwerkmodel heeft geen uitslag om op te schetsen

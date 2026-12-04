@@ -44,6 +44,16 @@ pub struct SetVariable {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SetThreadsCosmetic {
+    /// true: every Thread feature cosmetic (the part left plain, the thread drawn on it as a
+    /// texture at its pitch); false: every one modelled (its groove cut).
+    pub cosmetic: bool,
+    /// The Part Studio's name; omitted: the active tab.
+    #[serde(default)]
+    pub tab: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct DeleteVariable {
     /// The variable's name, with or without its `#`.
     pub name: String,
