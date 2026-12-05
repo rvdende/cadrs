@@ -1006,8 +1006,15 @@ fn apply_changes(world: &mut World, changes: Vec<FieldChange>, files: Vec<std::p
 }
 
 fn is_button_key(k: &str) -> bool {
-    matches!(k, "lib-import" | "lib-export" | "open-builder" | "form-add")
-        || k.starts_with("form-del-")
+    matches!(
+        k,
+        "lib-import"
+            | "lib-export"
+            | "open-builder"
+            | "form-add"
+            | "machine-save"
+            | "machine-remove"
+    ) || k.starts_with("form-del-")
 }
 
 fn is_pick_key(k: &str) -> bool {
@@ -1236,17 +1243,21 @@ pub fn accept(world: &mut World) {
     close(world);
 }
 
-/// Reads text fields typed into without Enter.
-fn sync_typed_text(world: &mut World) {
+/// The dialog's text fields as they read now, by key (typed into, Enter or not).
+fn typed_text(world: &mut World) -> Vec<(String, String)> {
     let mut q = world
         .query_filtered::<(&Name, &bevy::text::EditableText), With<cadrs_ui::TextInputField>>();
-    let typed: Vec<(String, String)> = q
-        .iter(world)
+    q.iter(world)
         .filter_map(|(n, t)| {
             let key = form::key_of(super::FORM_PREFIX, n.as_str())?.strip_suffix("-field")?;
             Some((key.to_string(), t.value().to_string()))
         })
-        .collect();
+        .collect()
+}
+
+/// Reads text fields typed into without Enter.
+fn sync_typed_text(world: &mut World) {
+    let typed = typed_text(world);
     let Some((_, cam)) = active_cam_owned(world) else {
         return;
     };

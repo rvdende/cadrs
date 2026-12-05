@@ -303,6 +303,11 @@ fn main() -> AppExit {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| opts.resolved_out_dir().join("libraries"))
     });
+    // Their machines likewise: a run of its own keeps them in its output folder.
+    let user_machines = match std::env::var_os("CADRS_USER_MACHINES").filter(|d| !d.is_empty()) {
+        None if scripted || opts.headless => Some(opts.resolved_out_dir().join("machines")),
+        _ => cadrs_app::user_machines::default_dir(),
+    };
     if !scripted && !opts.headless {
         // Only a person's own runs ask GitHub for a newer release and the star count.
         app.insert_resource(cadrs_app::update::CheckForUpdates)
@@ -378,12 +383,7 @@ fn main() -> AppExit {
     if let Some(dir) = user_libraries {
         app.insert_resource(cadrs_app_eda::UserLibraries::load(Some(dir)));
     }
-    // The user's machines likewise: a run of its own keeps its in its output folder.
-    let machines = match std::env::var_os("CADRS_USER_MACHINES").filter(|d| !d.is_empty()) {
-        None if scripted || opts.headless => Some(opts.resolved_out_dir().join("machines")),
-        _ => cadrs_app::user_machines::default_dir(),
-    };
-    for e in cadrs_app::user_machines::set_dir(machines) {
+    for e in cadrs_app::user_machines::set_dir(user_machines) {
         eprintln!("user machines: {e}");
     }
     if scripted {

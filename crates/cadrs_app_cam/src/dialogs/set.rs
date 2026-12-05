@@ -210,7 +210,13 @@ impl Draft {
             return;
         };
         match (key, v) {
-            ("machine-save", Value::Activate) => save_machine(world, machine),
+            ("machine-save", Value::Activate) => {
+                // (Under the name as typed, Enter or not.)
+                for (k, v) in super::typed_text(world) {
+                    set_controller(machine, by_kind, from, &k, &Value::Text(v));
+                }
+                save_machine(world, machine)
+            }
             ("machine-remove", Value::Activate) => remove_machine(world, &machine.title()),
             _ => set_controller(machine, by_kind, from, key, v),
         }
@@ -1158,33 +1164,54 @@ fn toward_positive(d: [f64; 3]) -> [f64; 3] {
 /// Keeps the Machine dialog's machine among the user's own (issue #343), for other documents.
 fn save_machine(world: &mut World, machine: &Machine) {
     let title = machine.title();
-    let text = if machine.builder.trim().is_empty() || machine.model.trim().is_empty() {
-        tr("cam-name-the-machine")
+    let refused = if machine.builder.trim().is_empty() || machine.model.trim().is_empty() {
+        Some(tr("cam-name-the-machine"))
     } else if user_machines::is_builtin(&title) {
-        tr_with("cam-machine-name-taken", &[("name", &title)])
-    } else if let Err(e) = machine.check() {
-        e
+        Some(tr_with("cam-machine-name-taken", &[("name", &title)]))
     } else if user_machines::dir().is_none() {
-        tr("cam-no-machine-folder")
+        Some(tr("cam-no-machine-folder"))
     } else {
-        match user_machines::save(machine) {
-            Ok(path) => tr_with(
+        machine.check().err()
+    };
+    if let Some(why) = refused {
+        return toast(world, &why);
+    }
+    match user_machines::save(machine) {
+        Ok(path) => done(
+            world,
+            tr_with(
                 "cam-saved-machine",
                 &[("name", &title), ("path", &path.display().to_string())],
             ),
-            Err(e) => tr_with("cam-couldnt-save-machine", &[("error", &e)]),
-        }
-    };
-    toast(world, &text);
+        ),
+        Err(e) => toast(
+            world,
+            &tr_with("cam-couldnt-save-machine", &[("error", &e)]),
+        ),
+    }
 }
 
 /// Takes the machine of this title out of the user's own (jobs that use it keep theirs).
 fn remove_machine(world: &mut World, title: &str) {
-    let text = match user_machines::remove(title) {
-        Ok(_) => tr_with("cam-removed-machine", &[("name", title)]),
-        Err(e) => tr_with("cam-couldnt-save-machine", &[("error", &e)]),
-    };
-    toast(world, &text);
+    match user_machines::remove(title) {
+        Ok(_) => done(world, tr_with("cam-removed-machine", &[("name", title)])),
+        Err(e) => toast(
+            world,
+            &tr_with("cam-couldnt-save-machine", &[("error", &e)]),
+        ),
+    }
+}
+
+/// A toast saying what was done (a [`toast`] warns).
+fn done(world: &mut World, text: String) {
+    let theme = world.resource::<Theme>().clone();
+    let mut commands = world.commands();
+    cadrs_ui::show_notification(
+        &mut commands,
+        &theme,
+        cadrs_ui::Notification::info(text).name("cam-toast"),
+    );
+    world.flush();
 }
 
 pub(super) fn export_library(world: &mut World, cam: &CamStudio) {
