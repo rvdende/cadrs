@@ -1577,7 +1577,44 @@ fn boolean_bodies_unscaled(a: &Body, b: &Body, op: BoolOp, opts: BoolOptions) ->
     if ra.is_some() || rb.is_some() {
         return ladder(ra.as_ref().unwrap_or(a), rb.as_ref().unwrap_or(b), op, opts);
     }
-    ladder(a, b, op, opts)
+    let first = ladder(a, b, op, opts);
+    if first.is_ok() {
+        return first;
+    }
+    // A whole ball cut through a pole (set on a corner it is tangent to the floor of): the
+    // same ball with its poles elsewhere.
+    for (ball, is_a) in [(a, true), (b, false)] {
+        let [face] = ball.faces.as_slice() else {
+            continue;
+        };
+        let Surface::Sphere { f, r } = &face.surf else {
+            continue;
+        };
+        if ball.solids.len() != 1 || face.loops.len() != 1 {
+            continue;
+        }
+        for (z, x) in [
+            (f.x, f.y),
+            (f.y, f.z),
+            ((f.x + f.y * 0.7 + f.z * 0.4).normalize(), f.z),
+        ] {
+            let x = (x - z * x.dot(&z)).normalize();
+            let Ok(turned) = super::blend::ball_frame(f.o, *r, z, x) else {
+                continue;
+            };
+            let out = if is_a {
+                ladder(&turned, b, op, opts)
+            } else {
+                ladder(a, &turned, op, opts)
+            };
+            if let Ok(out) = out
+                && out.body.check().is_empty()
+            {
+                return Ok(out);
+            }
+        }
+    }
+    first
 }
 
 /// `x` with its B-spline faces that are exactly an analytic surface (`recognize::surface`) on

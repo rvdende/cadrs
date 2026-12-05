@@ -211,3 +211,20 @@ fn rounds_on_one_surface_are_one_face() {
     let v = k.mass_properties(round).unwrap().volume;
     assert!((v - 0.103737309).abs() < 1e-8, "{v}");
 }
+
+/// CADEvolve 1587: a lattice's node ball in the corner of its tray, tangent to the floor at
+/// its pole, where the two walls cut it along meridians a third of a micron off that pole.
+/// The union came back with an open shell and the ball was left out.
+#[test]
+fn a_ball_cut_through_its_pole_joins_a_tray_s_corner() {
+    use cadrs_kernel::native::bodyio;
+    let mut k = NativeKernel::new();
+    k.set_rules(KernelRules::Onshape).unwrap();
+    let corner = k.insert(bodyio::read(include_bytes!("data/lattice_node_corner.body")).unwrap());
+    let ball = k.insert(bodyio::read(include_bytes!("data/lattice_node_ball.body")).unwrap());
+    let before = k.mass_properties(corner).unwrap().volume;
+    let joined = k.boolean(BoolOp::Union, corner, &[ball]).unwrap().bodies[0];
+    let added = k.mass_properties(joined).unwrap().volume - before;
+    // (A sixth of the ball lies between the walls, less what the struts hold of it.)
+    assert!((added - 0.0215).abs() < 1e-3, "{added}");
+}
