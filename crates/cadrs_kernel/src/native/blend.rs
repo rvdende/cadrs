@@ -3125,6 +3125,115 @@ pub fn fillet(
     edges: &[EdgeId],
     spec: &FilletSpec,
 ) -> Result<OpResult> {
+    let r = fillet_together(k, body, edges, spec);
+    if r.is_err()
+        && super::tol::rules().parasolid()
+        && let Some(apart) = fillet_apart(k, body, edges, spec)
+    {
+        return Ok(apart);
+    }
+    r
+}
+
+/// Fillets of convex edges too large for the face between them, as Parasolid makes them: each
+/// edge's fillet runs on past the other's and the two cut one another (a 0.5 mm wall's two
+/// edges rounded 0.3 meet in a ridge). What every edge's own fillet leaves, intersected; `None`
+/// where that isn't the answer (edges that share a vertex, a concave edge) or a step fails.
+fn fillet_apart(
+    k: &mut NativeKernel,
+    body: BodyId,
+    edges: &[EdgeId],
+    spec: &FilletSpec,
+) -> Option<OpResult> {
+    let b = std::sync::Arc::clone(k.get(body).ok()?);
+    let mut groups: Vec<Vec<EdgeId>> = Vec::new();
+    for e in real_edges(&b, edges).ok()? {
+        if groups.iter().flatten().any(|g| *g == e) {
+            continue;
+        }
+        groups.push(if spec.propagate {
+            k.tangent_chain(body, e).ok()?
+        } else {
+            vec![e]
+        });
+    }
+    if groups.len() < 2 {
+        return None;
+    }
+    let ends =
+        |g: &[EdgeId]| -> Vec<usize> { g.iter().flat_map(|e| b.edges[e.0 as usize].v).collect() };
+    for (i, g) in groups.iter().enumerate() {
+        if !g
+            .iter()
+            .all(|e| edge_convex(&b, e.0 as usize) == Some(true))
+        {
+            return None;
+        }
+        let mine = ends(g);
+        if groups[i + 1..]
+            .iter()
+            .any(|o| ends(o).iter().any(|v| mine.contains(v)))
+        {
+            return None;
+        }
+    }
+    let mut parts: Vec<OpResult> = Vec::new();
+    let release = |k: &mut NativeKernel, parts: &[OpResult]| {
+        for p in parts {
+            for id in &p.bodies {
+                k.release(*id);
+            }
+        }
+    };
+    for g in &groups {
+        match fillet_together(k, body, g, spec) {
+            Ok(p) if p.bodies.len() == 1 => parts.push(p),
+            _ => {
+                release(k, &parts);
+                return None;
+            }
+        }
+    }
+    let ids: Vec<BodyId> = parts.iter().map(|p| p.bodies[0]).collect();
+    let cut = k.boolean(BoolOp::Intersect, ids[0], &ids[1..]);
+    release(k, &parts);
+    let cut = cut.ok().filter(|c| c.bodies.len() == 1)?;
+    // The result's faces by what they were in `body`, through the fillet each came from.
+    let mut history = History::default();
+    for (face, from) in cut.history.modified {
+        let Some(part) = parts.iter().find(|p| p.bodies[0] == from.body) else {
+            continue;
+        };
+        if let Some((_, input)) = part.history.modified.iter().find(|(f, _)| *f == from.face) {
+            history.modified.push((face, *input));
+        } else if let Some((_, origin)) =
+            part.history.generated.iter().find(|(f, _)| *f == from.face)
+        {
+            history.generated.push((face, *origin));
+        }
+    }
+    history.generated.extend(cut.history.generated);
+    for f in 0..b.faces.len() {
+        let input = InputFace {
+            body,
+            face: FaceId(f as u64),
+        };
+        if !history.modified.iter().any(|(_, i)| *i == input) {
+            history.deleted.push(input);
+        }
+    }
+    Some(OpResult {
+        bodies: cut.bodies,
+        history,
+    })
+}
+
+fn fillet_together(
+    k: &mut NativeKernel,
+    body: BodyId,
+    edges: &[EdgeId],
+    spec: &FilletSpec,
+) -> Result<OpResult> {
     let (FilletSize::Radius(r) | FilletSize::Width(r) | FilletSize::Setback(r)) = spec.size;
     if !(r > 0.0) {
         return Err(KernelError::InvalidParameter(

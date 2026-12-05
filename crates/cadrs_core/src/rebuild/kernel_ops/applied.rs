@@ -11,8 +11,8 @@ use cadrs_kernel::{
 use nalgebra::{Point2, Point3, Unit, Vector3};
 
 use crate::applied::{
-    ChamferFeature, ChamferMeasurement, ChamferType, DomeFeature, EdgeOrFace, FilletControl,
-    FilletFeature, FilletMeasurement, FilletType, HoleFeature, ShellFeature,
+    ChamferCornerStyle, ChamferFeature, ChamferMeasurement, ChamferType, DomeFeature, EdgeOrFace,
+    FilletControl, FilletFeature, FilletMeasurement, FilletType, HoleFeature, ShellFeature,
 };
 use crate::document::EdgeRef;
 use crate::hole::{HoleEnd, HoleStart};
@@ -583,13 +583,17 @@ impl Rebuilder {
             ChamferMeasurement::Tangent => ChamferMeasure::Tangent,
         };
         let flip = x.flip;
+        let corners = match x.corners {
+            ChamferCornerStyle::Pointed => cadrs_kernel::ChamferCorners::Miter,
+            ChamferCornerStyle::Flattened => cadrs_kernel::ChamferCorners::Flat,
+        };
         self.per_part(id, "Chamfer", state, bodies, |k, i, body| {
             let opts = ChamferOpts {
                 spec,
                 measurement,
                 flip,
                 flipped: flipped[i].clone(),
-                corners: Default::default(),
+                corners,
                 first_on: Vec::new(),
                 overflow: true,
             };

@@ -2056,3 +2056,179 @@ fn the_floor_of_an_l_pocket_rounds_as_tight_as_its_corners() {
     let want = 10700.0 - 38.0 * PI / 3.0 - 0.5 * PI * PI;
     close(volume(&k, f), want, 1e-6 * want, "L pocket");
 }
+
+/// CADEvolve 191: a sphere's cap with its rim chamfered. The rim's old circle stayed in the
+/// body's arrays, used by no face, and was listed as an edge of the part.
+#[test]
+fn a_chamfered_rim_leaves_no_edge_without_faces() {
+    let mut k = DefaultKernel::new();
+    let ball = k
+        .primitive(&Primitive::Sphere {
+            center: Point3::origin(),
+            radius: 12.0,
+            axis: Vector3::z_axis(),
+            seam: Vector3::x_axis(),
+        })
+        .unwrap()
+        .bodies[0];
+    let slab = k
+        .primitive(&Primitive::Box {
+            min: Point3::new(-12.0, -12.0, 8.0),
+            max: Point3::new(12.0, 12.0, 12.0),
+        })
+        .unwrap()
+        .bodies[0];
+    let cap = k.boolean(BoolOp::Intersect, ball, &[slab]).unwrap().bodies[0];
+    let rim: Vec<EdgeId> = k
+        .edges(cap)
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.faces[0] != e.faces[1] && e.faces[1].is_some())
+        .map(|e| e.id)
+        .collect();
+    assert_eq!(rim.len(), 1);
+    let opts = ChamferOpts::new(ChamferSpec::EqualDistance(0.5));
+    let cut = k.chamfer_with(cap, &rim, &opts).unwrap().bodies[0];
+    assert!(k.edges(cut).unwrap().iter().all(|e| e.faces[0].is_some()));
+    // (Onshape's volume for this cap, as `cadquery::tests::chamfered_sphere_rims_as_parasolid`.)
+    let v = k.mass_properties(cut).unwrap().volume;
+    assert!((v - 531.1410166167934).abs() < 1e-6, "{v}");
+}
+
+/// CADEvolve 3424: a ball half in a block's side, its poles on the side and its seam in the
+/// half that shows. The half's round face came in two, either side of the seam, each with a
+/// pole edge of its own at either pole.
+#[test]
+fn half_a_ball_through_its_poles_has_one_round_face() {
+    let mut k = DefaultKernel::new();
+    let ball = k
+        .primitive(&Primitive::Sphere {
+            center: Point3::new(3.0, 1.0, 0.5),
+            radius: 0.5,
+            axis: Vector3::z_axis(),
+            seam: Vector3::x_axis(),
+        })
+        .unwrap()
+        .bodies[0];
+    let block = k
+        .primitive(&Primitive::Box {
+            min: Point3::new(-3.0, 0.0, 0.0),
+            max: Point3::new(3.0, 3.0, 2.0),
+        })
+        .unwrap()
+        .bodies[0];
+    let joined = k.boolean(BoolOp::Union, block, &[ball]).unwrap().bodies[0];
+    assert_eq!(k.faces(joined).unwrap().len(), 7);
+    let m = k.mass_properties(joined).unwrap();
+    let half = std::f64::consts::PI / 12.0;
+    assert!((m.volume - (36.0 + half)).abs() < 1e-9, "{}", m.volume);
+    let bump = k.boolean(BoolOp::Subtract, ball, &[block]).unwrap().bodies[0];
+    assert_eq!(k.faces(bump).unwrap().len(), 2);
+}
+
+/// CADEvolve 4138: a ball with a hole down through its pole, cut in two across its middle and
+/// joined again. Its round face's two pieces are one face as they lie, their seams end to end.
+#[test]
+fn a_holed_ball_s_halves_join_into_one_round_face() {
+    let mut k = DefaultKernel::new();
+    let ball = k
+        .primitive(&Primitive::Sphere {
+            center: Point3::origin(),
+            radius: 10.0,
+            axis: Vector3::z_axis(),
+            seam: Vector3::x_axis(),
+        })
+        .unwrap()
+        .bodies[0];
+    let drill = k
+        .primitive(&Primitive::Cylinder {
+            base: Point3::new(0.0, 0.0, 0.0),
+            axis: Vector3::z_axis(),
+            radius: 1.0,
+            height: 20.0,
+        })
+        .unwrap()
+        .bodies[0];
+    let holed = k.boolean(BoolOp::Subtract, ball, &[drill]).unwrap().bodies[0];
+    let faces = k.faces(holed).unwrap().len();
+    let volume = k.mass_properties(holed).unwrap().volume;
+    let above = k
+        .primitive(&Primitive::Box {
+            min: Point3::new(-20.0, -20.0, 5.0),
+            max: Point3::new(20.0, 20.0, 20.0),
+        })
+        .unwrap()
+        .bodies[0];
+    let top = k
+        .boolean(BoolOp::Intersect, holed, &[above])
+        .unwrap()
+        .bodies[0];
+    let bottom = k.boolean(BoolOp::Subtract, holed, &[above]).unwrap().bodies[0];
+    let joined = k.boolean(BoolOp::Union, top, &[bottom]).unwrap().bodies[0];
+    let kinds: Vec<_> = k
+        .faces(joined)
+        .unwrap()
+        .iter()
+        .map(|f| (f.kind, f.area))
+        .collect();
+    assert_eq!(kinds.len(), faces, "{kinds:?}");
+    let v = k.mass_properties(joined).unwrap().volume;
+    assert!((v - volume).abs() < 1e-6 * volume, "{v} vs {volume}");
+}
+
+/// CADEvolve 3648: an elliptic window half a millimetre wide cut into a dome of radius 12
+/// across its seam. The seam's quarter circle was sampled every 1.2 mm against the window's
+/// side, both its crossings fell between two samples, and the cut left an open shell.
+#[test]
+fn a_narrow_elliptic_window_across_a_ball_s_seam_is_cut() {
+    let mut k = DefaultKernel::new();
+    let ball = k
+        .primitive(&Primitive::Sphere {
+            center: Point3::origin(),
+            radius: 12.0,
+            axis: Vector3::z_axis(),
+            seam: Vector3::x_axis(),
+        })
+        .unwrap()
+        .bodies[0];
+    // (A dome: a whole ball would be turned to put its seam elsewhere.)
+    let below = k
+        .primitive(&Primitive::Box {
+            min: Point3::new(-13.0, -13.0, -13.0),
+            max: Point3::new(13.0, 13.0, 0.0),
+        })
+        .unwrap()
+        .bodies[0];
+    let ball = k.boolean(BoolOp::Subtract, ball, &[below]).unwrap().bodies[0];
+    // (On the plane tangent to the dome at 15° up its seam, cut a millimetre in.)
+    let up = 15f64.to_radians();
+    let out = Vector3::new(up.cos(), 0.0, up.sin());
+    let window = Profile::new(
+        Plane {
+            origin: Point3::from(out * 12.0),
+            x_dir: Vector3::y_axis(),
+            normal: nalgebra::Unit::new_normalize(-out),
+        },
+        vec![Region {
+            outer: Loop {
+                curves: vec![Curve2::Ellipse {
+                    center: Point2::origin(),
+                    major_radius: 0.5,
+                    minor_radius: 0.25,
+                    rotation: 0.0,
+                    source: None,
+                }],
+            },
+            holes: vec![],
+            source: None,
+        }],
+    );
+    let cutter = k.extrude(&window, Extent::Blind(1.0)).unwrap().bodies[0];
+    let before = k.mass_properties(ball).unwrap().volume;
+    let cut = k.boolean(BoolOp::Subtract, ball, &[cutter]).unwrap().bodies[0];
+    let taken = before - k.mass_properties(cut).unwrap().volume;
+    // (The window's prism less the sliver between the tangent plane and the ball.)
+    let prism = std::f64::consts::PI * 0.5 * 0.25;
+    assert!(taken < prism && taken > prism - 0.01, "{taken}");
+    assert_eq!(k.faces(cut).unwrap().len(), 4);
+}

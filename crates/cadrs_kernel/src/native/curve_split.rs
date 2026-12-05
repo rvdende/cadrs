@@ -558,3 +558,205 @@ fn split_in(
     };
     super::heal_split::trace_pieces(b, fi, vec![cut])
 }
+
+/// A body whose solids are pinched along a line, with each side its own: where two faces touch
+/// along a straight line between two vertices of both (a slot's flat end tangent to a hole),
+/// each is split along it and each half joined to the other face's half on its side, so the
+/// material either side holds together through no edge. None where there is no such line.
+pub(crate) fn unpinch(b: &Body) -> Option<Body> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let verts_of = |f: &super::topo::Face| -> BTreeSet<usize> {
+        f.loops
+            .iter()
+            .flatten()
+            .flat_map(|c| b.edges[c.edge].v)
+            .collect()
+    };
+    let mut at: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for (fi, f) in b.faces.iter().enumerate() {
+        for v in verts_of(f) {
+            at.entry(v).or_default().push(fi);
+        }
+    }
+    let mut shared: BTreeMap<(usize, usize), Vec<usize>> = BTreeMap::new();
+    for (v, faces) in &at {
+        for (i, &f) in faces.iter().enumerate() {
+            for &g in &faces[i + 1..] {
+                shared.entry((f, g)).or_default().push(*v);
+            }
+        }
+    }
+    // The lines: two faces, and two vertices of both with no edge of either between them.
+    let mut lines: Vec<(usize, usize, usize, usize)> = Vec::new();
+    for ((f, g), vs) in &shared {
+        if vs.len() < 2 || b.faces[*f].surf == b.faces[*g].surf {
+            continue;
+        }
+        let joined = |fi: usize, a: usize, c: usize| {
+            b.faces[fi].loops.iter().flatten().any(|co| {
+                let v = b.edges[co.edge].v;
+                (v[0] == a && v[1] == c) || (v[0] == c && v[1] == a)
+            })
+        };
+        for (i, &va) in vs.iter().enumerate() {
+            for &vb in &vs[i + 1..] {
+                if joined(*f, va, vb) || joined(*g, va, vb) {
+                    continue;
+                }
+                let (pa, pb) = (b.verts[va].p, b.verts[vb].p);
+                let len = (pb - pa).norm();
+                if len < tol::point() {
+                    continue;
+                }
+                // On both faces, inside them, and tangent all along.
+                let touches = [0.25, 0.5, 0.75].iter().all(|s| {
+                    let p = pa + (pb - pa) * *s;
+                    let mut normals = Vec::new();
+                    for fi in [*f, *g] {
+                        let face = &b.faces[fi];
+                        let (u, v) = face.surf.project(&p, None);
+                        if (face.surf.eval(u, v) - p).norm() > tol::point()
+                            || in_face(
+                                &face_polygons(b, face),
+                                &face.surf,
+                                P2::new(u, v),
+                                1e-9 * len,
+                            ) != InFace::Inside
+                        {
+                            return false;
+                        }
+                        normals.push(face.surf.normal(u, v));
+                    }
+                    normals[0].cross(&normals[1]).norm() < 1e-9
+                });
+                if touches {
+                    lines.push((*f, *g, va, vb));
+                }
+            }
+        }
+    }
+    if lines.is_empty() {
+        return None;
+    }
+    let mut out = b.clone();
+    let mut changed = false;
+    let mut cut_surfaces = Vec::new();
+    for (f, g, va, vb) in lines {
+        let (pa, pb) = (out.verts[va].p, out.verts[vb].p);
+        let line = Curve::Line { o: pa, d: pb - pa };
+        let mut trial = out.clone();
+        // (A face cut by an earlier line: the piece of it this line crosses.)
+        let cut = |trial: &mut Body, fi: usize| -> Option<usize> {
+            let surf = trial.faces[fi].surf.clone();
+            let mid = pa + (pb - pa) * 0.5;
+            let on = (0..trial.faces.len())
+                .filter(|&i| trial.faces[i].surf == surf)
+                .find(|&i| {
+                    let face = &trial.faces[i];
+                    let (u, v) = face.surf.project(&mid, None);
+                    in_face(&face_polygons(trial, face), &face.surf, P2::new(u, v), 1e-9)
+                        == InFace::Inside
+                })?;
+            split_in(trial, on, &line, 0.0, 1.0, false)?;
+            Some(trial.edges.len() - 1)
+        };
+        let Some(ef) = cut(&mut trial, f) else {
+            continue;
+        };
+        let Some(eg) = cut(&mut trial, g) else {
+            continue;
+        };
+        if trial.edges[ef].v != trial.edges[eg].v {
+            continue;
+        }
+        // Each use of the two new edges, with the way its face runs from the line.
+        let uses = |trial: &Body, e: usize| -> Vec<(usize, usize, usize, V3)> {
+            let mut found = Vec::new();
+            for (fi, face) in trial.faces.iter().enumerate() {
+                for (li, l) in face.loops.iter().enumerate() {
+                    for (ci, co) in l.iter().enumerate() {
+                        if co.edge != e {
+                            continue;
+                        }
+                        let p = pa + (pb - pa) * 0.5;
+                        let (u, v) = face.surf.project(&p, None);
+                        let n = face.surf.normal(u, v) * if face.sense { 1.0 } else { -1.0 };
+                        let t = (pb - pa) * if co.fwd { 1.0 } else { -1.0 };
+                        found.push((fi, li, ci, n.cross(&t)));
+                    }
+                }
+            }
+            found
+        };
+        let (uf, ug) = (uses(&trial, ef), uses(&trial, eg));
+        if uf.len() != 2 || ug.len() != 2 {
+            continue;
+        }
+        // The half of `g` on the side of `f`'s first half takes `f`'s edge; `f`'s other half
+        // takes `g`'s.
+        let with_first = if uf[0].3.dot(&ug[0].3) > 0.0 { 0 } else { 1 };
+        let (g1, f2) = (ug[with_first], uf[1]);
+        let fwd = |trial: &Body, u: (usize, usize, usize, V3)| trial.faces[u.0].loops[u.1][u.2].fwd;
+        if fwd(&trial, uf[0]) == fwd(&trial, g1) {
+            continue;
+        }
+        trial.edges[eg].t = trial.edges[ef].t;
+        trial.faces[g1.0].loops[g1.1][g1.2].edge = ef;
+        trial.faces[f2.0].loops[f2.1][f2.2].edge = eg;
+        for fi in [f, g] {
+            if !cut_surfaces.contains(&b.faces[fi].surf) {
+                cut_surfaces.push(b.faces[fi].surf.clone());
+            }
+        }
+        out = trial;
+        changed = true;
+    }
+    if !changed {
+        return None;
+    }
+    // (A piece cut in two where the face's seam ran is one face again; not in a body with
+    // voids, whose shells the merge would leave to sort out.)
+    if out.shells.len() != out.solids.len() {
+        return Some(out);
+    }
+    let surfaces: Vec<_> = out.faces.iter().map(|f| f.surf.clone()).collect();
+    let from = vec![Vec::new(); out.faces.len()];
+    super::unify::merge_faces(&mut out, from, &|f, g| {
+        surfaces[f] == surfaces[g] && cut_surfaces.contains(&surfaces[f])
+    });
+    // The shells again, of the faces as they now are: those that hold together through edges.
+    let by_edge = out.edge_faces();
+    let mut shell_of = vec![usize::MAX; out.faces.len()];
+    let mut shells: Vec<Vec<usize>> = Vec::new();
+    for start in 0..out.faces.len() {
+        if shell_of[start] != usize::MAX {
+            continue;
+        }
+        shell_of[start] = shells.len();
+        let (mut stack, mut faces) = (vec![start], Vec::new());
+        while let Some(f) = stack.pop() {
+            faces.push(f);
+            for co in out.faces[f].loops.iter().flatten() {
+                for &g in by_edge[co.edge].iter() {
+                    if shell_of[g] == usize::MAX {
+                        shell_of[g] = shells.len();
+                        stack.push(g);
+                    }
+                }
+            }
+        }
+        faces.sort_unstable();
+        shells.push(faces);
+    }
+    out.solids = (0..shells.len())
+        .map(|s| super::topo::Solid { shells: vec![s] })
+        .collect();
+    out.shells = shells
+        .into_iter()
+        .map(|faces| super::topo::Shell {
+            faces,
+            closed: true,
+        })
+        .collect();
+    Some(out)
+}

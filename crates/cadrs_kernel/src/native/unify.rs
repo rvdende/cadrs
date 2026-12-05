@@ -324,7 +324,7 @@ pub fn unify_faces(
 }
 
 /// [`unify_faces`] once coincident edges are joined.
-fn merge_faces(
+pub(crate) fn merge_faces(
     b: &mut Body,
     from: Vec<Vec<(usize, usize)>>,
     can_merge: &dyn Fn(usize, usize) -> bool,
@@ -426,18 +426,33 @@ fn merge_faces(
         if g.len() < 2 {
             continue;
         }
-        if let Some(face) = merge_group(b, &g) {
+        // (First as they lie, where they are on one chart of the surface, their own seams kept:
+        // a dome holed all round has no line clear of the holes for a new seam.)
+        let crosses = |b: &Body| {
+            b.check_face_domain(g[0])
+                .iter()
+                .any(|e| e.contains("cross"))
+        };
+        let mut merged = false;
+        for attempt in 0..2 {
+            let face = if attempt == 0 {
+                merge_on_one_chart(b, &g)
+            } else {
+                merge_group(b, &g)
+            };
+            let Some(face) = face else { continue };
             // A merged face whose loops cross in (u, v) is no face: the pieces stay apart. (A
             // region wrapping a cylinder more than once, as the faces round a helical thread
             // joined to it: every iso-u seam from its bottom to its top crosses the thread.)
             let piece = std::mem::replace(&mut b.faces[g[0]], face);
-            if b.check_face_domain(g[0])
-                .iter()
-                .any(|e| e.contains("cross"))
-            {
+            if crosses(b) {
                 b.faces[g[0]] = piece;
                 continue;
             }
+            merged = true;
+            break;
+        }
+        if merged {
             replace[g[0]] = true;
             for &f in &g[1..] {
                 drop[f] = true;
@@ -1053,6 +1068,86 @@ fn merge_closed(b: &mut Body, g: &[usize]) -> Option<Face> {
     None
 }
 
+/// One face for a group whose faces all lie on one surface in one chart of it, joined as they
+/// lie: the edges between them go, every other edge keeps its p-curve (a seam its two), and
+/// the loops are chained by where those run in (u, v). None where they don't close so.
+fn merge_on_one_chart(b: &Body, g: &[usize]) -> Option<Face> {
+    let base = &b.faces[g[0]];
+    if g.iter()
+        .any(|&f| b.faces[f].surf != base.surf || b.faces[f].sense != base.sense)
+    {
+        return None;
+    }
+    let mut owners: std::collections::HashMap<usize, Vec<usize>> = Default::default();
+    for &f in g {
+        for c in b.faces[f].loops.iter().flatten() {
+            owners.entry(c.edge).or_default().push(f);
+        }
+    }
+    let between = |e: usize| owners[&e].len() == 2 && owners[&e][0] != owners[&e][1];
+    let rest: Vec<Coedge> = g
+        .iter()
+        .flat_map(|&f| b.faces[f].loops.iter().flatten())
+        .filter(|c| !between(c.edge))
+        .cloned()
+        .collect();
+    let (mu, mv) = base.surf.metric();
+    let near = |p: P2, q: P2| ((p.x - q.x) * mu).hypot((p.y - q.y) * mv) < 1e3 * tol::point();
+    // (An edge the face would run along and straight back, a slit: the other merge drops it.)
+    for (i, a) in rest.iter().enumerate() {
+        for c in &rest[i + 1..] {
+            if a.edge == c.edge
+                && near(co_uv(b, a, false), co_uv(b, c, true))
+                && near(co_uv(b, a, true), co_uv(b, c, false))
+            {
+                return None;
+            }
+        }
+    }
+    let mut used = vec![false; rest.len()];
+    let mut chains: Vec<Vec<Coedge>> = Vec::new();
+    for s in 0..rest.len() {
+        if used[s] {
+            continue;
+        }
+        used[s] = true;
+        let start = co_uv(b, &rest[s], false);
+        let mut end = co_uv(b, &rest[s], true);
+        let mut ch = vec![rest[s].clone()];
+        while !(near(end, start) && b.co_end(ch.last()?) == b.co_start(&ch[0])) {
+            let vertex = b.co_end(ch.last()?);
+            let nx = (0..rest.len()).find(|&k| {
+                !used[k] && b.co_start(&rest[k]) == vertex && near(co_uv(b, &rest[k], false), end)
+            })?;
+            used[nx] = true;
+            end = co_uv(b, &rest[nx], true);
+            ch.push(rest[nx].clone());
+        }
+        chains.push(ch);
+    }
+    let flip = if base.sense { 1.0 } else { -1.0 };
+    let area = |ch: &[Coedge]| -> f64 {
+        let mut pts = Vec::new();
+        for c in ch {
+            let (t0, t1) = co_range(&b.edges[c.edge], c.fwd);
+            for i in 0..16 {
+                let p = c.pc.point(t0 + (t1 - t0) * i as f64 / 16.0);
+                pts.push(P2::new(p.x * mu, p.y * mv * flip));
+            }
+        }
+        polygon_area(&pts)
+    };
+    let (outer, holes): (Vec<_>, Vec<_>) = chains.into_iter().partition(|ch| area(ch) > 0.0);
+    let [outer] = <[Vec<Coedge>; 1]>::try_from(outer).ok()?;
+    let mut loops = vec![outer];
+    loops.extend(holes);
+    Some(Face {
+        surf: base.surf.clone(),
+        sense: base.sense,
+        loops,
+    })
+}
+
 /// One merged face for the group, or None when the merge can't be made cleanly.
 fn merge_group(b: &mut Body, g: &[usize]) -> Option<Face> {
     if let Some(f) = merge_band(b, g) {
@@ -1111,13 +1206,28 @@ fn merge_group(b: &mut Body, g: &[usize]) -> Option<Face> {
     if rest.is_empty() {
         return None;
     }
-    // Two pole edges at one vertex (each face had its own) would need joining into one over
-    // both their parameter ranges: left apart.
+    // Two pole edges at one vertex (each face had its own): one, where the edge that ran
+    // between the faces to the pole has gone (its p-curve is laid over both ranges below);
+    // else left apart.
     let mut poles = std::collections::HashSet::new();
-    for c in rest.iter().filter(|c| b.edges[c.edge].degenerate) {
-        if !poles.insert(b.edges[c.edge].v[0]) {
-            return None;
+    let mut twice = Vec::new();
+    for (k, c) in rest.iter().enumerate() {
+        if !b.edges[c.edge].degenerate {
+            continue;
         }
+        let v = b.edges[c.edge].v[0];
+        if !poles.insert(v) {
+            let joined = uses
+                .keys()
+                .any(|&e| internal(e) && !b.edges[e].degenerate && b.edges[e].v.contains(&v));
+            if !joined {
+                return None;
+            }
+            twice.push(k);
+        }
+    }
+    for k in twice.into_iter().rev() {
+        rest.remove(k);
     }
     // Chain into closed loops by vertices.
     let mut used = vec![false; rest.len()];
@@ -1301,10 +1411,12 @@ fn merge_group(b: &mut Body, g: &[usize]) -> Option<Face> {
                 chains[i]
                     .iter()
                     .flat_map(|c| {
-                        [co_uv(b, c, false).x, co_uv(b, c, true).x, {
-                            let e = &b.edges[c.edge];
-                            c.pc.point(0.5 * (e.t[0] + e.t[1])).x
-                        }]
+                        // (Along each edge: a round hole in two arcs reaches past their ends
+                        // and middles.)
+                        let e = &b.edges[c.edge];
+                        (0..=16).map(move |i| {
+                            c.pc.point(e.t[0] + (e.t[1] - e.t[0]) * i as f64 / 16.0).x
+                        })
                     })
                     .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), u| {
                         (lo.min(u), hi.max(u))

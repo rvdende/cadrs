@@ -1,0 +1,15 @@
+[package]
+name = "cadrs_featurescript"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "FeatureScript run on cadrs's kernel: the language, and the standard library's geometry"
+
+# No Bevy and no cadrs_core: a script runs against a kernel session of its own.
+[dependencies]
+cadrs_kernel.workspace = true
+nalgebra.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

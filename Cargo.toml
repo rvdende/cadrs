@@ -15,6 +15,7 @@ default-members = [
     "crates/cadrs_eda",
     "crates/cadrs_easyeda",
     "crates/cadrs_fea",
+    "crates/cadrs_featurescript",
     "crates/cadrs_fs",
     "crates/cadrs_icons",
     "crates/cadrs_idf",
