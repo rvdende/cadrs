@@ -11,7 +11,6 @@ use cadrs_core::assembly::connector::{ConnectorFrame, MateConnector};
 use cadrs_core::assembly::machine::{self, Resolved, Severity};
 use cadrs_core::assembly::{Assembly, InstanceId};
 use cadrs_core::cam::cadrs_cam::Dialect;
-use cadrs_core::cam::cadrs_cam::machine::catalog;
 use cadrs_mcp::tools;
 use serde_json::{Value, json};
 
@@ -312,9 +311,10 @@ fn dialect(name: &str) -> Result<Dialect, String> {
         })
 }
 
-/// The catalogue machine of a name (its title or its model).
+/// The catalogue machine of a name (its title or its model), the user's own machines among
+/// them.
 pub fn catalogue_machine(name: &str) -> Result<cadrs_core::cam::cadrs_cam::Machine, String> {
-    let cat = catalog();
+    let cat = crate::user_machines::catalogue();
     cat.iter()
         .find(|m| m.title() == name || m.model == name)
         .cloned()

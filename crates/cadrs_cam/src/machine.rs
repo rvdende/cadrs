@@ -216,6 +216,96 @@ impl Machine {
         }
         Ok(())
     }
+
+    /// The machine as a file of its own ([`MACHINE_FORMAT`]), to keep for other documents or
+    /// hand to someone.
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(&MachineFile {
+            format: MACHINE_FORMAT.into(),
+            version: MACHINE_VERSION,
+            machine: self.clone(),
+        })
+        .expect("a machine serialises")
+    }
+
+    /// Reads a machine written by [`Machine::to_json`], or by hand: what a file leaves out is
+    /// as a plain machine of its `kind` and `dialect` has it (a Fanuc mill's, without them),
+    /// so a file need say little more than a name, a controller and the travel.
+    pub fn from_json(s: &str) -> Result<Machine, String> {
+        use serde_json::Value;
+        let not = |e: &dyn std::fmt::Display| format!("Not a machine: {e}");
+        let mut file: Value = serde_json::from_str(s).map_err(|e| not(&e))?;
+        let Some(map) = file.as_object_mut() else {
+            return Err(not(&"it isn't an object"));
+        };
+        match map.remove("format") {
+            Some(Value::String(f)) if f == MACHINE_FORMAT => {}
+            Some(f) => return Err(format!("Not a machine ({f})")),
+            None => return Err(not(&format!("it has no \"format\": \"{MACHINE_FORMAT}\""))),
+        }
+        let version = map.remove("version").and_then(|v| v.as_u64()).unwrap_or(1);
+        if version > u64::from(MACHINE_VERSION) {
+            return Err(format!(
+                "The machine is version {version}, newer than this cadrs reads ({MACHINE_VERSION})"
+            ));
+        }
+        let field = |k: &str| map.get(k).cloned();
+        let kind = match field("kind") {
+            Some(v) => serde_json::from_value(v).map_err(|e| not(&e))?,
+            None => MachineKind::Mill,
+        };
+        let dialect = match field("dialect") {
+            Some(v) => serde_json::from_value(v).map_err(|e| not(&e))?,
+            None => Dialect::Fanuc,
+        };
+        let plain = Machine::new(
+            "",
+            kind,
+            dialect,
+            [500.0, 400.0, 300.0],
+            10_000.0,
+            5_000.0,
+            if kind.is_milling() { 10_000.0 } else { 1.0 },
+            false,
+        );
+        let mut whole = serde_json::to_value(&plain).expect("a machine serialises");
+        overlay(&mut whole, file);
+        let m: Machine = serde_json::from_value(whole).map_err(|e| not(&e))?;
+        if m.model.trim().is_empty() {
+            return Err(not(&"it has no \"model\" (its name)"));
+        }
+        m.check()?;
+        Ok(m)
+    }
+}
+
+/// The `format` of a machine's file.
+pub const MACHINE_FORMAT: &str = "cadrs-cam-machine";
+pub const MACHINE_VERSION: u32 = 1;
+
+#[derive(Serialize)]
+struct MachineFile {
+    format: String,
+    version: u32,
+    #[serde(flatten)]
+    machine: Machine,
+}
+
+/// Writes `over` onto `base`: an object's fields one by one, anything else whole.
+fn overlay(base: &mut serde_json::Value, over: serde_json::Value) {
+    match (base, over) {
+        (serde_json::Value::Object(b), serde_json::Value::Object(o)) => {
+            for (k, v) in o {
+                match b.get_mut(&k) {
+                    Some(x) => overlay(x, v),
+                    None => {
+                        b.insert(k, v);
+                    }
+                }
+            }
+        }
+        (b, o) => *b = o,
+    }
 }
 
 /// The machines offered by Create machine, in list order.
@@ -353,5 +443,64 @@ mod tests {
         }
         let titles: std::collections::HashSet<_> = c.iter().map(|m| m.title()).collect();
         assert_eq!(titles.len(), c.len());
+    }
+
+    #[test]
+    fn a_machine_reads_back_from_its_file() {
+        for m in catalog() {
+            assert_eq!(
+                Machine::from_json(&m.to_json()).unwrap(),
+                m,
+                "{}",
+                m.title()
+            );
+        }
+    }
+
+    /// Issue #343: a machine written by hand says what is its own, the rest is its
+    /// controller's.
+    #[test]
+    fn a_short_file_is_a_whole_machine() {
+        let m = Machine::from_json(
+            r#"{
+                "format": "cadrs-cam-machine",
+                "builder": "Haas",
+                "model": "TM-1P",
+                "dialect": "Haas",
+                "travel": [762, 305, 406],
+                "max_spindle": 6000,
+                "tool_changer": true,
+                "post": { "decimals": 5 }
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(m.title(), "Haas TM-1P");
+        assert_eq!(m.kind, MachineKind::Mill);
+        assert_eq!(m.travel, [762.0, 305.0, 406.0]);
+        assert!(m.tool_changer);
+        let mut post = PostSettings::for_dialect(Dialect::Haas, MachineKind::Mill);
+        post.decimals = 5;
+        assert_eq!(m.post, post);
+    }
+
+    #[test]
+    fn a_file_that_is_no_machine_says_why() {
+        let err = |s: &str| Machine::from_json(s).unwrap_err();
+        assert!(err("[]").contains("Not a machine"));
+        assert!(err(r#"{"model": "X"}"#).contains("format"));
+        assert!(err(r#"{"format": "cadrs-cam-tool-library"}"#).contains("Not a machine"));
+        assert!(err(r#"{"format": "cadrs-cam-machine"}"#).contains("model"));
+        assert!(
+            err(r#"{"format": "cadrs-cam-machine", "version": 99, "model": "X"}"#)
+                .contains("newer")
+        );
+        assert!(
+            err(r#"{"format": "cadrs-cam-machine", "model": "X", "travel": [0, 1, 1]}"#)
+                .contains("travel")
+        );
+        assert!(
+            err(r#"{"format": "cadrs-cam-machine", "model": "X", "dialect": "Nope"}"#)
+                .contains("Nope")
+        );
     }
 }

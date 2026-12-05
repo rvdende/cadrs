@@ -3380,6 +3380,16 @@ cam-saved-template = Modèle « { $name } » enregistré dans la bibliothèque
 cam-nowhere-to-export = Aucun emplacement d'export
 cam-exported-tools = { $count } outils exportés vers { $path }
 cam-couldnt-write-tool-library = Impossible d'écrire la bibliothèque d'outils : { $error }
+cam-machine-builder = Constructeur
+cam-machine-model = Modèle
+cam-save-machine = Enregistrer dans mes machines
+cam-remove-machine = Retirer de mes machines
+cam-saved-machine = { $name } enregistrée dans { $path }
+cam-removed-machine = { $name } retirée de vos machines
+cam-couldnt-save-machine = Impossible d'enregistrer la machine : { $error }
+cam-name-the-machine = Donnez d'abord un constructeur et un modèle à la machine
+cam-machine-name-taken = { $name } est une machine intégrée : donnez un autre nom à la vôtre
+cam-no-machine-folder = Aucun emplacement pour conserver les machines
 cam-couldnt-read-file = Impossible de lire { $path } : { $error }
 cam-imported-tools = { $count } nouveaux outils importés
 

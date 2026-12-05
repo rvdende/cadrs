@@ -10,7 +10,7 @@
 //! documents page, as the site's embed does.
 //!
 //! Its files are `cadrs_fs`'s, kept in the browser: the documents in [`DOCUMENTS`], the user's
-//! libraries in [`LIBRARIES`]. Exports go to [`DOWNLOADS`], and each file written there is
+//! libraries in [`LIBRARIES`], their machines in [`MACHINES`]. Exports go to [`DOWNLOADS`], and each file written there is
 //! handed to the browser as a download. Files to import come from the browser's file chooser,
 //! copied into `cadrs_ui::file_picker::UPLOADS`. Neither of those two folders is kept.
 
@@ -26,6 +26,7 @@ use cadrs_ui::CadrsUiPlugin;
 const CANVAS: &str = "#cadrs";
 const DOCUMENTS: &str = "/cadrs/documents";
 const LIBRARIES: &str = "/cadrs/libraries";
+const MACHINES: &str = "/cadrs/machines";
 const DOWNLOADS: &str = "/Downloads";
 
 pub fn run() -> AppExit {
@@ -64,7 +65,7 @@ pub fn run() -> AppExit {
     });
     let uploads = cadrs_ui::file_picker::UPLOADS;
     cadrs_fs::web::set_scratch([DOWNLOADS.into(), uploads.into()]);
-    for dir in [DOCUMENTS, LIBRARIES, DOWNLOADS, uploads] {
+    for dir in [DOCUMENTS, LIBRARIES, MACHINES, DOWNLOADS, uploads] {
         if let Err(e) = cadrs_fs::create_dir_all(dir) {
             error!("cannot make {dir}: {e}");
         }
@@ -81,6 +82,7 @@ pub fn run() -> AppExit {
         relays: Default::default(),
         autostart: cadrs_core::preferences::Preferences::load(&root).autoconnect_p2p,
     });
+    cadrs_app::user_machines::set_dir(Some(MACHINES.into()));
     app.insert_resource(DocumentStore(Store::new(DOCUMENTS)))
         .insert_resource(ExportDirOverride(Some(DOWNLOADS.into())))
         .insert_resource(cadrs_ui::file_picker::NativeFileDialogs(true))

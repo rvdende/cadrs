@@ -5023,6 +5023,26 @@ cam-nowhere-to-export = Nowhere to export to
 cam-exported-tools = Exported { $count } tools to { $path }
 # { $error } is the system's error message.
 cam-couldnt-write-tool-library = Couldn't write the tool library: { $error }
+# A text field of the Machine dialog: who builds the machine (Haas, Tormach…).
+cam-machine-builder = Builder
+# A text field of the Machine dialog: the machine's model name (TM-1P).
+cam-machine-model = Model
+# A button of the Machine dialog: keeps the machine, as it is set here, in the user's own list of machines, offered in every document.
+cam-save-machine = Save to my machines
+# A button of the Machine dialog: takes the machine out of the user's own list of machines.
+cam-remove-machine = Remove from my machines
+# { $name } is the machine's name; { $path } is the file written.
+cam-saved-machine = Saved { $name } to { $path }
+# { $name } is the machine's name.
+cam-removed-machine = Removed { $name } from your machines
+# { $error } is the system's error message.
+cam-couldnt-save-machine = Couldn't save the machine: { $error }
+# Shown when Save to my machines is clicked for a machine whose Builder or Model field is empty.
+cam-name-the-machine = Give the machine a builder and a model first
+# Shown when Save to my machines is clicked for a machine named as a built-in one. { $name } is that name.
+cam-machine-name-taken = { $name } is a built-in machine: give yours another name
+# Shown when there is no folder on this computer to keep the user's machines in.
+cam-no-machine-folder = Nowhere to keep machines
 # { $path } is the file; { $error } is the system's error message.
 cam-couldnt-read-file = Couldn't read { $path }: { $error }
 # { $count } is how many tools were added to the library.

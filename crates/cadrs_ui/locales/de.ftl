@@ -3380,6 +3380,16 @@ cam-saved-template = Vorlage „{ $name }“ in der Bibliothek gespeichert
 cam-nowhere-to-export = Kein Exportziel
 cam-exported-tools = { $count } Werkzeuge nach { $path } exportiert
 cam-couldnt-write-tool-library = Die Werkzeugbibliothek konnte nicht geschrieben werden: { $error }
+cam-machine-builder = Hersteller
+cam-machine-model = Modell
+cam-save-machine = In meinen Maschinen speichern
+cam-remove-machine = Aus meinen Maschinen entfernen
+cam-saved-machine = { $name } nach { $path } gespeichert
+cam-removed-machine = { $name } aus Ihren Maschinen entfernt
+cam-couldnt-save-machine = Die Maschine konnte nicht gespeichert werden: { $error }
+cam-name-the-machine = Geben Sie der Maschine zuerst einen Hersteller und ein Modell
+cam-machine-name-taken = { $name } ist eine eingebaute Maschine: Geben Sie Ihrer einen anderen Namen
+cam-no-machine-folder = Kein Ort zum Speichern von Maschinen
 cam-couldnt-read-file = { $path } konnte nicht gelesen werden: { $error }
 cam-imported-tools = { $count } neue Werkzeuge importiert
 

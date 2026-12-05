@@ -10,6 +10,7 @@
 //! result (the job cache).
 
 use bevy::prelude::*;
+use cadrs_app::user_machines;
 use cadrs_core::cam::cadrs_cam::cutter::{FormPoint, FormProfile};
 use cadrs_core::cam::cadrs_cam::feeds::{self, WorkMaterial};
 use cadrs_core::cam::cadrs_cam::machine::{Machine, MachineKind, catalog};
@@ -570,6 +571,10 @@ pub fn edit_machine(world: &mut World, job: CamId) {
         return;
     };
     let Some(j) = cam.job(job) else { return };
+    // (A machine file copied into the folder since the app started is in the list.)
+    for e in user_machines::reload() {
+        warn!("user machines: {e}");
+    }
     let (machine, from) = match &j.machine {
         Some(m) => (m.clone(), None),
         None => (catalog().remove(0), Some(0)),

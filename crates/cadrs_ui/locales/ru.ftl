@@ -3380,6 +3380,16 @@ cam-saved-template = Шаблон «{ $name }» сохранен в библио
 cam-nowhere-to-export = Некуда экспортировать
 cam-exported-tools = Экспортировано инструментов в { $path }: { $count }
 cam-couldnt-write-tool-library = Не удалось записать библиотеку инструментов: { $error }
+cam-machine-builder = Производитель
+cam-machine-model = Модель
+cam-save-machine = Сохранить в моих станках
+cam-remove-machine = Удалить из моих станков
+cam-saved-machine = { $name } сохранён в { $path }
+cam-removed-machine = { $name } удалён из ваших станков
+cam-couldnt-save-machine = Не удалось сохранить станок: { $error }
+cam-name-the-machine = Сначала укажите производителя и модель станка
+cam-machine-name-taken = { $name } — встроенный станок: дайте своему другое имя
+cam-no-machine-folder = Негде хранить станки
 cam-couldnt-read-file = Не удалось прочитать { $path }: { $error }
 cam-imported-tools = Импортировано новых инструментов: { $count }
 

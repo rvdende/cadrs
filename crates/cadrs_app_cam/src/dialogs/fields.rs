@@ -666,6 +666,18 @@ impl Draft {
             source_fields(f, ctx.doc, source.as_ref(), other);
         } else {
             controller_fields(f, machine, *by_kind, true, machine.rotary_axes() > 0);
+            f.push(Field::button(
+                "machine-save",
+                &tr("cam-save-machine"),
+                "pin",
+            ));
+            if user_machines::is_saved(&machine.title()) {
+                f.push(Field::button(
+                    "machine-remove",
+                    &tr("cam-remove-machine"),
+                    "delete",
+                ));
+            }
         }
     }
 

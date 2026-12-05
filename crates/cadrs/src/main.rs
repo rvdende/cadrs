@@ -378,6 +378,14 @@ fn main() -> AppExit {
     if let Some(dir) = user_libraries {
         app.insert_resource(cadrs_app_eda::UserLibraries::load(Some(dir)));
     }
+    // The user's machines likewise: a run of its own keeps its in its output folder.
+    let machines = match std::env::var_os("CADRS_USER_MACHINES").filter(|d| !d.is_empty()) {
+        None if scripted || opts.headless => Some(opts.resolved_out_dir().join("machines")),
+        _ => cadrs_app::user_machines::default_dir(),
+    };
+    for e in cadrs_app::user_machines::set_dir(machines) {
+        eprintln!("user machines: {e}");
+    }
     if scripted {
         let user = UserProfile {
             id: "user".into(),

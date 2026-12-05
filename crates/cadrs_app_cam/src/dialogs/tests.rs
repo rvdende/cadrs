@@ -1210,3 +1210,75 @@ fn a_form_tools_profile_is_edited_by_points() {
     set(&mut d, "form-r-9", Value::Number(3.0));
     assert_eq!(*tool_of(&d), before);
 }
+
+/// Issue #343: a machine named and saved in the dialog is in the list from then on, chosen as
+/// a built-in one is, until it is removed. (The one test here that names the machines'
+/// folder: it is the process's.)
+#[test]
+fn a_machine_saved_to_my_machines_is_listed() {
+    let dir = std::env::temp_dir().join(format!("cadrs-cam-machines-{}", std::process::id()));
+    let _ = cadrs_fs::remove_dir_all(&dir);
+    user_machines::set_dir(Some(dir.clone()));
+    let s = studio(mill(false), Tool::new(ToolKind::EndMill, 6.0));
+    let mut d = Draft::Machine {
+        job: s.cam.jobs[0].id,
+        machine: Box::new(mill(false)),
+        from: None,
+        by_kind: true,
+        from_assembly: false,
+        source: None,
+        other: Box::default(),
+    };
+    let listed = |d: &Draft| {
+        fields(&s, d, 0)
+            .into_iter()
+            .find_map(|f| match f {
+                Field::Select { key, options, .. } if key == "machine" => Some(options),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let builtin = listed(&d);
+    let mut world = World::new();
+    world.insert_resource(Theme::default());
+
+    // A built-in machine's name can't be saved over.
+    d.set(&mut world, "machine-save", &Value::Activate, &s.cam);
+    assert!(!cadrs_fs::exists(&dir));
+
+    d.set(&mut world, "builder", &Value::Text("Haas".into()), &s.cam);
+    d.set(&mut world, "model", &Value::Text("TM-1P".into()), &s.cam);
+    d.set(&mut world, "travel-0", &Value::Number(762.0), &s.cam);
+    // Not in the list yet: shown as itself, with nothing to remove.
+    assert_eq!(listed(&d)[0], "Haas TM-1P");
+    assert_eq!(listed(&d).len(), builtin.len() + 1);
+    assert!(!has_key(&fields(&s, &d, 0), "machine-remove"));
+
+    d.set(&mut world, "machine-save", &Value::Activate, &s.cam);
+    assert!(cadrs_fs::is_file(dir.join("Haas-TM-1P.machine.json")));
+    assert!(has_key(&fields(&s, &d, 0), "machine-remove"));
+    let at = listed(&d)
+        .iter()
+        .position(|o| o == "Milling machine: TM-1P")
+        .unwrap();
+    assert_eq!(listed(&d).len(), builtin.len() + 1);
+
+    // Another machine, then this one again from the list.
+    let other = (0..builtin.len() + 1).find(|i| *i != at).unwrap();
+    d.set(&mut world, "machine", &Value::Index(other), &s.cam);
+    let travel = |d: &Draft| match d {
+        Draft::Machine { machine, .. } => (machine.title(), machine.travel[0]),
+        _ => unreachable!(),
+    };
+    assert_ne!(travel(&d).0, "Haas TM-1P");
+    d.set(&mut world, "machine", &Value::Index(at), &s.cam);
+    assert_eq!(travel(&d), ("Haas TM-1P".to_string(), 762.0));
+
+    d.set(&mut world, "machine-remove", &Value::Activate, &s.cam);
+    assert!(!cadrs_fs::exists(dir.join("Haas-TM-1P.machine.json")));
+    assert!(!has_key(&fields(&s, &d, 0), "machine-remove"));
+    // (The draft keeps its machine: only the list lost it.)
+    assert_eq!(listed(&d)[0], "Haas TM-1P");
+    user_machines::set_dir(None);
+    let _ = cadrs_fs::remove_dir_all(&dir);
+}

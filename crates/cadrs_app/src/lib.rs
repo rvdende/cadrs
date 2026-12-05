@@ -171,6 +171,7 @@ pub mod top_bar;
 pub mod transform_ui;
 pub mod units_dialog;
 pub mod update;
+pub mod user_machines;
 pub mod variable_studio_area;
 pub mod variables_ui;
 pub mod view_cube;
