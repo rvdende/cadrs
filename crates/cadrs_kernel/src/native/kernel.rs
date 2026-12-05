@@ -1905,8 +1905,14 @@ impl Kernel for NativeKernel {
             self.in_post = false;
             let mut r = r?;
             for b in &mut r.bodies {
-                let body = self.get(*b)?.as_ref().clone();
-                if let Some(split) = parasolid_solids(&body)? {
+                let mut body = self.get(*b)?.as_ref().clone();
+                let apart = super::curve_split::unpinch(&body);
+                let pinched = apart.is_some();
+                if let Some(apart) = apart {
+                    body = apart;
+                }
+                let split = parasolid_solids(&body)?;
+                if let Some(split) = split.or(pinched.then_some(body)) {
                     let old = *b;
                     *b = self.insert(split);
                     self.release(old);

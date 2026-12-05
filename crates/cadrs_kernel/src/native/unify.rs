@@ -324,7 +324,7 @@ pub fn unify_faces(
 }
 
 /// [`unify_faces`] once coincident edges are joined.
-fn merge_faces(
+pub(crate) fn merge_faces(
     b: &mut Body,
     from: Vec<Vec<(usize, usize)>>,
     can_merge: &dyn Fn(usize, usize) -> bool,

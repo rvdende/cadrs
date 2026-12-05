@@ -96,3 +96,40 @@ fn surface_sweep_joined_at_sharp_corners() {
     }
     assert_eq!(loops, 2, "{} open edges", open.len());
 }
+
+/// CADEvolve 5032: a slot whose flat ends are tangent to two holes leaves the material either
+/// side of it touching along the tangent lines only. Parasolid makes each side a solid of its
+/// own; the pinched solid held both.
+#[test]
+fn a_solid_pinched_along_a_tangent_line_is_two() {
+    let mut k = NativeKernel::new();
+    k.set_rules(KernelRules::Onshape).unwrap();
+    let block = |min: [f64; 3], max: [f64; 3]| Primitive::Box {
+        min: Point3::from(min),
+        max: Point3::from(max),
+    };
+    let hole = |x: f64| Primitive::Cylinder {
+        base: Point3::new(x, 0.0, -1.0),
+        axis: Vector3::z_axis(),
+        radius: 2.5,
+        height: 4.0,
+    };
+    let mut make = |p: Primitive| k.primitive(&p).unwrap().bodies[0];
+    let strip = make(block([-12.0, -1.5, 0.0], [12.0, 1.5, 2.0]));
+    let holes = [make(hole(-7.5)), make(hole(7.5))];
+    let slot = make(block([-5.0, -0.5, -1.0], [5.0, 0.5, 3.0]));
+    let holed = k.boolean(BoolOp::Subtract, strip, &holes).unwrap().bodies[0];
+    let cut = k.boolean(BoolOp::Subtract, holed, &[slot]).unwrap().bodies[0];
+    let mut volumes: Vec<f64> = k
+        .split_solids(cut)
+        .unwrap()
+        .into_iter()
+        .map(|r| k.mass_properties(r.bodies[0]).unwrap().volume)
+        .collect();
+    volumes.sort_by(f64::total_cmp);
+    // The two ends beyond the holes, and the two sides of the slot.
+    assert_eq!(volumes.len(), 4, "{volumes:?}");
+    assert!((volumes[0] - volumes[1]).abs() < 1e-9, "{volumes:?}");
+    assert!((volumes[2] - volumes[3]).abs() < 1e-9, "{volumes:?}");
+    assert!(k.edges(cut).unwrap().iter().all(|e| e.faces[1].is_some()));
+}
