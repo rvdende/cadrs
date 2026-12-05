@@ -844,6 +844,109 @@ impl NativeKernel {
     }
 
     /// [`Self::carry_colors`] for an operation's outcome.
+    /// By Parasolid's rules, a blend's result without the faces narrower than a point is wide
+    /// (the flat strip between two rounds that all but meet): their long edges are one edge.
+    fn without_slivers(&mut self, r: Result<OpResult>) -> Result<OpResult> {
+        let mut o = r?;
+        if !super::tol::rules().parasolid() {
+            return Ok(o);
+        }
+        for id in &mut o.bodies {
+            let mut b = (**self.get(*id)?).clone();
+            let faces = b.faces.len();
+            // (Again while any goes: two strips at one round go one at a time.)
+            let mut keep: Vec<usize> = (0..faces).collect();
+            loop {
+                let pass = super::boolean::collapse_slivers(&mut b, super::tol::point(), &[]);
+                if pass.len() == keep.len() {
+                    break;
+                }
+                keep = pass.into_iter().map(|f| keep[f]).collect();
+            }
+            if keep.len() == faces || !b.check().is_empty() {
+                continue;
+            }
+            // The rounds that now meet, a point apart at most, are one round.
+            let whole = b.clone();
+            let by_edge = b.edge_faces();
+            let mut moved: Vec<Surface> = Vec::new();
+            for fs in by_edge.iter() {
+                let &[f, g] = &fs[..] else { continue };
+                let surf = b.faces[f].surf.clone();
+                if f == g
+                    || surf == b.faces[g].surf
+                    || !matches!(surf, Surface::Cylinder { .. })
+                    || std::mem::discriminant(&surf) != std::mem::discriminant(&b.faces[g].surf)
+                {
+                    continue;
+                }
+                let edges = b.edges.clone();
+                let mut pts: Vec<P3> = Vec::new();
+                for c in b.faces[g].loops.iter().flatten() {
+                    let e = &edges[c.edge];
+                    pts.extend(
+                        (0..=8).map(|k| e.point(e.t[0] + (e.t[1] - e.t[0]) * k as f64 / 8.0)),
+                    );
+                }
+                if pts.iter().any(|p| surf.distance(p) > super::tol::point()) {
+                    continue;
+                }
+                let mid = pts.iter().fold(V3::zeros(), |a, p| a + p.coords) / pts.len() as f64;
+                let near = surf.project(&P3::from(mid), None);
+                for co in b.faces[g].loops.iter_mut().flatten() {
+                    let e = &edges[co.edge];
+                    co.pc = super::pcurve::pcurve(
+                        &surf,
+                        &e.curve,
+                        e.t[0],
+                        e.t[1],
+                        Some(P2::new(near.0, near.1)),
+                    );
+                }
+                b.faces[g].surf = surf.clone();
+                super::build::fix_senses(&mut b, [g]);
+                moved.push(surf);
+            }
+            if !moved.is_empty() {
+                let surfaces: Vec<Surface> = b.faces.iter().map(|f| f.surf.clone()).collect();
+                let from: Vec<Vec<(usize, usize)>> =
+                    (0..b.faces.len()).map(|i| vec![(0, i)]).collect();
+                let from = super::unify::unify_faces(&mut b, from, &|f, g| {
+                    surfaces[f] == surfaces[g] && moved.contains(&surfaces[f])
+                });
+                super::unify::merge_edges(&mut b);
+                b.shells.clear();
+                b.solids.clear();
+                if super::boolean::assemble_shells(&mut b).is_err()
+                    || b.solids.len() != whole.solids.len()
+                    || !b.check().is_empty()
+                {
+                    b = whole;
+                } else {
+                    keep = from.iter().map(|srcs| keep[srcs[0].1]).collect();
+                }
+            }
+            // (The faces kept, renumbered; a face dropped was made by the blend or cut by it.)
+            let to: HashMap<u64, u64> = keep
+                .iter()
+                .enumerate()
+                .map(|(new, &old)| (old as u64, new as u64))
+                .collect();
+            o.history.generated = std::mem::take(&mut o.history.generated)
+                .into_iter()
+                .filter_map(|(f, from)| Some((FaceId(*to.get(&f.0)?), from)))
+                .collect();
+            o.history.modified = std::mem::take(&mut o.history.modified)
+                .into_iter()
+                .filter_map(|(f, from)| Some((FaceId(*to.get(&f.0)?), from)))
+                .collect();
+            let old = *id;
+            *id = self.insert_sound(b);
+            self.release(old);
+        }
+        Ok(o)
+    }
+
     /// A blend's result without the edges it replaced and left in the body's arrays (a
     /// chamfered rim's old circle, which no face uses): they were listed as edges of the body.
     fn tidied(&mut self, r: Result<OpResult>) -> Result<OpResult> {
@@ -2112,11 +2215,12 @@ impl Kernel for NativeKernel {
             self.get(body)?,
             &format!("edges {edges:?} radius {radius}"),
         );
-        self.at_working_size(body, |k, body, by| {
+        let r = self.at_working_size(body, |k, body, by| {
             let r = super::blend::fillet(k, body, edges, &FilletSpec::radius(radius * by));
             let r = k.dumped(&r);
             k.colored(r)
-        })
+        });
+        self.without_slivers(r)
     }
 
     fn fillet_with(

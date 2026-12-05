@@ -133,3 +133,34 @@ fn a_solid_pinched_along_a_tangent_line_is_two() {
     assert!((volumes[2] - volumes[3]).abs() < 1e-9, "{volumes:?}");
     assert!(k.edges(cut).unwrap().iter().all(|e| e.faces[1].is_some()));
 }
+
+/// CADEvolve 2257: a 5 × 2 bar's upright edges rounded a micron short of half its thickness.
+/// The flat strip left between two rounds is narrower than Parasolid tells two points apart:
+/// it goes, and the rounds either side of it are one half cylinder.
+#[test]
+fn rounds_that_all_but_meet_are_one_round() {
+    let mut k = NativeKernel::new();
+    k.set_rules(KernelRules::Onshape).unwrap();
+    let bar = k
+        .primitive(&Primitive::Box {
+            min: Point3::new(0.0, 0.0, 0.0),
+            max: Point3::new(5.0, 2.0, 40.0),
+        })
+        .unwrap()
+        .bodies[0];
+    let upright: Vec<EdgeId> = k
+        .edges(bar)
+        .unwrap()
+        .into_iter()
+        .filter(|e| (e.end - e.start).x.abs() < 1e-9 && (e.end - e.start).y.abs() < 1e-9)
+        .map(|e| e.id)
+        .collect();
+    assert_eq!(upright.len(), 4);
+    let r = 1.0 - 1e-6;
+    let round = k.fillet(bar, &upright, r).unwrap().bodies[0];
+    let faces = k.faces(round).unwrap();
+    assert_eq!(faces.len(), 6);
+    let want = 40.0 * (10.0 - (4.0 - std::f64::consts::PI) * r * r);
+    let v = k.mass_properties(round).unwrap().volume;
+    assert!((v - want).abs() < 1e-3, "{v} vs {want}");
+}

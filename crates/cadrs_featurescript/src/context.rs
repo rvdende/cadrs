@@ -582,7 +582,7 @@ impl Context {
                 continue;
             }
             if let (Some(p), Some(q)) = (&ea.circle, &eb.circle)
-                && ((p.center - q.center).norm() > 1e-7 || (p.radius - q.radius).abs() > 1e-7)
+                && ((p.center - q.center).norm() > 1e-5 || (p.radius - q.radius).abs() > 1e-5)
             {
                 continue;
             }
@@ -1738,7 +1738,7 @@ fn geometry(cx: &mut Context, name: &str, args: &[Value]) -> R<Value> {
                                 let mut found = None;
                                 for &j in &holds {
                                     let classes =
-                                        kernel(cx.kernel.classify_many(pieces[j], &on, 1e-6))?;
+                                        kernel(cx.kernel.classify_many(pieces[j], &on, 1e-5))?;
                                     if !classes.contains(&cadrs_kernel::PointClass::Outside) {
                                         found = Some(j);
                                         break;
