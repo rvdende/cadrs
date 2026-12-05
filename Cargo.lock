@@ -3021,6 +3021,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cadrs_featurescript"
+version = "0.2.10"
+dependencies = [
+ "cadrs_kernel",
+ "nalgebra",
+ "serde_json",
+]
+
+[[package]]
 name = "cadrs_freecad"
 version = "0.2.10"
 dependencies = [
