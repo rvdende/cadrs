@@ -1379,7 +1379,9 @@ fn same_circle(a: &Curve, b: &Curve) -> bool {
 
 /// The flat end faces edge `e` (an open circular arc) runs tangent to at its end `end`, curving
 /// back inside them, as (point, outward normal): a fill is flush with such a wall along the edge
-/// before its end, where a cut square to the edge would leave it sticking out.
+/// before its end, where a cut square to the edge would leave it sticking out. A side of the edge
+/// falls away at a wall (they meet in a convex edge); a flat face the edge runs on into, as a
+/// pocket's wall after its corner, is no wall.
 fn tangent_walls(b: &Body, e: usize, end: usize, sides: &[usize]) -> Vec<(P3, V3)> {
     let ed = &b.edges[e];
     if ed.closed() || !matches!(ed.curve, Curve::Circle { .. }) {
@@ -1404,8 +1406,15 @@ fn tangent_walls(b: &Body, e: usize, end: usize, sides: &[usize]) -> Vec<(P3, V3
                 return None;
             };
             let n = fr.x.cross(&fr.y) * if f.sense { 1.0 } else { -1.0 };
-            (n.dot(&along).abs() < tol::ANGULAR_POINT && n.dot(&inside) < -tol::point())
-                .then_some((p, n))
+            let falls_away = f.loops.iter().flatten().any(|c| {
+                b.edges[c.edge].v.contains(&v)
+                    && edge_convex(b, c.edge) == Some(true)
+                    && edge_sides(b, c.edge).is_ok_and(|s| s.iter().any(|s| sides.contains(&s.0)))
+            });
+            (falls_away
+                && n.dot(&along).abs() < tol::ANGULAR_POINT
+                && n.dot(&inside) < -tol::point())
+            .then_some((p, n))
         })
         .collect()
 }
