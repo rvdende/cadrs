@@ -3683,7 +3683,49 @@ pub fn curve_surface(c: &Curve, t0: f64, t1: f64, s: &Surface) -> Vec<f64> {
                 }) as Implicit
             })
         }
+        // (An ellipse carried along a line likewise: its foot's place between the centre and
+        // the ellipse, less one, at the scale of the smaller axis.)
+        Surface::Extrusion {
+            c: Curve::Ellipse { c: o, x, y, a, b },
+            d,
+        } if !crate::native::env_flag!("CADRS_NO_QUADRIC_ROOTS") => {
+            let n = x.cross(y);
+            let nd = n.dot(d);
+            (nd.abs() > 1e-9 * d.norm()).then(|| {
+                let (o, d, x, y, a, b) = (*o, *d, *x, *y, *a, *b);
+                Box::new(move |p: &P3| {
+                    let w = p - o;
+                    let w = w - d * (n.dot(&w) / nd);
+                    ((w.dot(&x) / a).hypot(w.dot(&y) / b) - 1.0) * a.min(b)
+                }) as Implicit
+            })
+        }
         _ => None,
+    };
+    // A long curve past a narrow one of these (a ball's meridian through a slot half a
+    // millimetre wide) is sampled no farther apart than a quarter of its width: both
+    // crossings between two samples change no sign.
+    let n = match s {
+        Surface::Extrusion {
+            c: Curve::Circle { r: w, .. },
+            ..
+        } if quadric.is_some() => (*w, n),
+        Surface::Extrusion {
+            c: Curve::Ellipse { a, b, .. },
+            ..
+        } if quadric.is_some() => (a.min(*b), n),
+        _ => (0.0, n),
+    };
+    let n = if n.0 > 0.0 {
+        let chords: f64 = (0..8)
+            .map(|i| {
+                let at = |i: usize| c.point(t0 + (t1 - t0) * i as f64 / 8.0);
+                (at(i + 1) - at(i)).norm()
+            })
+            .sum();
+        n.1.max(((chords / (n.0 * 0.5)).ceil() as usize).min(4096))
+    } else {
+        n.1
     };
     // (At the point already made where there is one.)
     let fp = |p: &P3, hint: &mut Option<(f64, f64)>| -> f64 {

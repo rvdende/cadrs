@@ -2210,3 +2210,60 @@ fn a_holed_ball_s_halves_join_into_one_round_face() {
     let v = k.mass_properties(joined).unwrap().volume;
     assert!((v - volume).abs() < 1e-6 * volume, "{v} vs {volume}");
 }
+
+/// CADEvolve 3648: an elliptic window half a millimetre wide cut into a dome of radius 12
+/// across its seam. The seam's quarter circle was sampled every 1.2 mm against the window's
+/// side, both its crossings fell between two samples, and the cut left an open shell.
+#[test]
+fn a_narrow_elliptic_window_across_a_ball_s_seam_is_cut() {
+    let mut k = DefaultKernel::new();
+    let ball = k
+        .primitive(&Primitive::Sphere {
+            center: Point3::origin(),
+            radius: 12.0,
+            axis: Vector3::z_axis(),
+            seam: Vector3::x_axis(),
+        })
+        .unwrap()
+        .bodies[0];
+    // (A dome: a whole ball would be turned to put its seam elsewhere.)
+    let below = k
+        .primitive(&Primitive::Box {
+            min: Point3::new(-13.0, -13.0, -13.0),
+            max: Point3::new(13.0, 13.0, 0.0),
+        })
+        .unwrap()
+        .bodies[0];
+    let ball = k.boolean(BoolOp::Subtract, ball, &[below]).unwrap().bodies[0];
+    // (On the plane tangent to the dome at 15° up its seam, cut a millimetre in.)
+    let up = 15f64.to_radians();
+    let out = Vector3::new(up.cos(), 0.0, up.sin());
+    let window = Profile::new(
+        Plane {
+            origin: Point3::from(out * 12.0),
+            x_dir: Vector3::y_axis(),
+            normal: nalgebra::Unit::new_normalize(-out),
+        },
+        vec![Region {
+            outer: Loop {
+                curves: vec![Curve2::Ellipse {
+                    center: Point2::origin(),
+                    major_radius: 0.5,
+                    minor_radius: 0.25,
+                    rotation: 0.0,
+                    source: None,
+                }],
+            },
+            holes: vec![],
+            source: None,
+        }],
+    );
+    let cutter = k.extrude(&window, Extent::Blind(1.0)).unwrap().bodies[0];
+    let before = k.mass_properties(ball).unwrap().volume;
+    let cut = k.boolean(BoolOp::Subtract, ball, &[cutter]).unwrap().bodies[0];
+    let taken = before - k.mass_properties(cut).unwrap().volume;
+    // (The window's prism less the sliver between the tangent plane and the ball.)
+    let prism = std::f64::consts::PI * 0.5 * 0.25;
+    assert!(taken < prism && taken > prism - 0.01, "{taken}");
+    assert_eq!(k.faces(cut).unwrap().len(), 4);
+}
