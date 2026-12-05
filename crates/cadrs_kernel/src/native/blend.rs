@@ -3127,6 +3127,7 @@ pub fn fillet(
 ) -> Result<OpResult> {
     let r = fillet_together(k, body, edges, spec);
     if r.is_err()
+        && super::tol::rules().parasolid()
         && let Some(apart) = fillet_apart(k, body, edges, spec)
     {
         return Ok(apart);

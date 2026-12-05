@@ -228,3 +228,39 @@ fn a_ball_cut_through_its_pole_joins_a_tray_s_corner() {
     // (A sixth of the ball lies between the walls, less what the struts hold of it.)
     assert!((added - 0.0215).abs() < 1e-3, "{added}");
 }
+
+/// CADEvolve 5080's rib: a wall 0.5 thick with its four upright edges rounded 0.3. The two
+/// fillets on each narrow side run past one another and meet in a ridge, as Parasolid has them
+/// (Onshape, 2026-12-05); the kernel refused them as too large for the face between.
+#[test]
+fn fillets_wider_than_the_face_between_them_cut_one_another() {
+    let (w, d, h, r) = (0.5_f64, 1.0, 20.0, 0.3_f64);
+    let mut k = NativeKernel::new();
+    k.set_rules(KernelRules::Onshape).unwrap();
+    let wall = k
+        .primitive(&Primitive::Box {
+            min: Point3::origin(),
+            max: Point3::new(w, d, h),
+        })
+        .unwrap()
+        .bodies[0];
+    let upright: Vec<EdgeId> = k
+        .edges(wall)
+        .unwrap()
+        .into_iter()
+        .filter(|e| (e.end - e.start).cross(&Vector3::z()).norm() < 1e-9)
+        .map(|e| e.id)
+        .collect();
+    assert_eq!(upright.len(), 4);
+    let rounded = k.fillet(wall, &upright, r).unwrap().bodies[0];
+    // A corner's fillet takes (1 − π/4) r²; two on a narrow side both take the strip between
+    // their centres under the lower of their arcs.
+    let corner = (1.0 - std::f64::consts::FRAC_PI_4) * r * r;
+    let t = r - w / 2.0;
+    let under = r * t - 0.5 * (t * (r * r - t * t).sqrt() + r * r * (t / r).asin());
+    let section = w * d - 4.0 * corner + 2.0 * 2.0 * under;
+    let v = k.mass_properties(rounded).unwrap().volume;
+    assert!((v - section * h).abs() < 1e-9, "{v} vs {}", section * h);
+    // Two flat sides, two ends, four fillets.
+    assert_eq!(k.faces(rounded).unwrap().len(), 8);
+}

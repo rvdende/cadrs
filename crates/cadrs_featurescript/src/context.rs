@@ -33,6 +33,7 @@ const GEOMETRY: &[&str] = &[
     "qEntityFilter",
     "qBodyType",
     "qAdjacent",
+    "qNthElement",
     "qSketchRegion",
     "qCapEntity",
     "qHasAttributeWithValue",
@@ -863,6 +864,7 @@ impl Context {
                 }
                 out
             }
+            Query::Nth(inner, n) => self.evaluate(inner)?.into_iter().skip(*n).take(1).collect(),
             Query::Adjacent(inner, _by_edge, ty) => {
                 let mut out = Vec::new();
                 for e in self.evaluate(inner)? {
@@ -1260,6 +1262,13 @@ fn geometry(cx: &mut Context, name: &str, args: &[Value]) -> R<Value> {
             query_of(arg(0)?)?,
             enum_name(args.get(1)).ok_or("needs a BodyType")?.into(),
         )),
+        "qNthElement" => {
+            let n = match arg(1)? {
+                Value::Num(n) if *n >= 0.0 && n.fract() == 0.0 => *n as usize,
+                other => return Err(format!("an index of {other}")),
+            };
+            query(Query::Nth(query_of(arg(0)?)?, n))
+        }
         "qAdjacent" => query(Query::Adjacent(
             query_of(arg(0)?)?,
             enum_name(args.get(1)) == Some("EDGE"),
@@ -1988,15 +1997,28 @@ fn geometry(cx: &mut Context, name: &str, args: &[Value]) -> R<Value> {
         "opFillet" | "opChamfer" => {
             let def = definition(args, 2)?;
             let mut by_body: Vec<(u32, Vec<EdgeId>)> = Vec::new();
+            // (A face stands for the edges round it.)
+            let mut picked_edges = Vec::new();
             for e in cx.evaluate(&*query_of(field(def, "entities")?)?)? {
-                let Entity::Edge(b, i) = e else {
-                    return Err("only edges can be blended yet".into());
-                };
+                match e {
+                    Entity::Edge(..) => picked_edges.push(e),
+                    Entity::Face(..) => picked_edges.extend(cx.adjacent(e, EntityType::Edge)?),
+                    _ => return Err("only edges and faces can be blended".into()),
+                }
+            }
+            for e in picked_edges {
+                let Entity::Edge(b, i) = e else { continue };
                 cx.edges(b)?;
                 let mut picked = vec![EdgeId(i as _)];
                 picked.extend(cx.slots[b as usize].chains.get(&i).into_iter().flatten());
                 match by_body.iter_mut().find(|(slot, _)| *slot == b) {
-                    Some((_, list)) => list.extend(picked),
+                    Some((_, list)) => {
+                        for e in picked {
+                            if !list.contains(&e) {
+                                list.push(e);
+                            }
+                        }
+                    }
                     None => by_body.push((b, picked)),
                 }
             }
@@ -2011,18 +2033,41 @@ fn geometry(cx: &mut Context, name: &str, args: &[Value]) -> R<Value> {
                             .fillet(body, &edges, length(field(def, "radius")?)? * MM),
                     )?
                 } else {
-                    if enum_name(def.get("chamferType")) != Some("EQUAL_OFFSETS") {
-                        return Err("only EQUAL_OFFSETS chamfers are written yet".into());
-                    }
-                    let d = length(field(def, "width")?)? * MM;
-                    {
-                        // Onshape's chamfers cut a corner flat.
-                        let opts = cadrs_kernel::ChamferOpts {
-                            corners: cadrs_kernel::ChamferCorners::Flat,
-                            ..cadrs_kernel::ChamferOpts::new(ChamferSpec::EqualDistance(d))
-                        };
-                        kernel(cx.kernel.chamfer_with(body, &edges, &opts))?
-                    }
+                    let spec = match enum_name(def.get("chamferType")) {
+                        Some("EQUAL_OFFSETS") => {
+                            ChamferSpec::EqualDistance(length(field(def, "width")?)? * MM)
+                        }
+                        Some("TWO_OFFSETS") => {
+                            let a = length(field(def, "width1")?)? * MM;
+                            let b = length(field(def, "width2")?)? * MM;
+                            if def.get("oppositeDirection") == Some(&Value::Bool(true)) {
+                                ChamferSpec::TwoDistances(b, a)
+                            } else {
+                                ChamferSpec::TwoDistances(a, b)
+                            }
+                        }
+                        Some("OFFSET_ANGLE") => {
+                            let distance = length(field(def, "width")?)? * MM;
+                            let a = angle(field(def, "angle")?)?;
+                            if def.get("oppositeDirection") == Some(&Value::Bool(true)) {
+                                // (From the other face: what it cuts of that one, and its
+                                // angle to it; right where the faces meet square.)
+                                ChamferSpec::DistanceAngle {
+                                    distance: distance * a.tan(),
+                                    angle: std::f64::consts::FRAC_PI_2 - a,
+                                }
+                            } else {
+                                ChamferSpec::DistanceAngle { distance, angle: a }
+                            }
+                        }
+                        other => return Err(format!("a chamfer of type {other:?}")),
+                    };
+                    // Onshape's chamfers cut a corner flat.
+                    let opts = cadrs_kernel::ChamferOpts {
+                        corners: cadrs_kernel::ChamferCorners::Flat,
+                        ..cadrs_kernel::ChamferOpts::new(spec)
+                    };
+                    kernel(cx.kernel.chamfer_with(body, &edges, &opts))?
                 };
                 cx.replace(slot, out.bodies.first().copied(), false);
             }
@@ -2049,11 +2094,20 @@ fn geometry(cx: &mut Context, name: &str, args: &[Value]) -> R<Value> {
             }
             for (slot, faces) in by_body {
                 let body = cx.body(slot)?;
-                // Negative hollows the body inward, as Onshape's does; the kernel's is inward.
-                if thickness > 0.0 {
-                    return Err("a shell outward is not written yet".into());
-                }
-                let out = kernel(cx.kernel.shell(body, &faces, -thickness))?;
+                // Negative hollows the body inward, positive walls it outward.
+                let out = if thickness > 0.0 {
+                    let spec = cadrs_kernel::ShellSpec {
+                        remove: faces,
+                        thickness,
+                        outward: true,
+                        hollow: false,
+                        sharp: false,
+                        nothing_hollowed: Default::default(),
+                    };
+                    kernel(cx.kernel.shell_with(body, &spec))?
+                } else {
+                    kernel(cx.kernel.shell(body, &faces, -thickness))?
+                };
                 cx.replace(slot, out.bodies.first().copied(), false);
             }
             Value::Undefined

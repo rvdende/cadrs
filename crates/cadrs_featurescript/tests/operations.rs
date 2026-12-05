@@ -122,3 +122,66 @@ fn a_sketch_s_curves_are_its_edges() {
     );
     close(n, 200.0 + 5.0 + std::f64::consts::TAU, 1e-3);
 }
+
+const BLOCK: &str = r#"
+    fCuboid(context, makeId("b"), { "corner1" : vector(0, 0, 0) * MM, "corner2" : vector(10, 10, 10) * MM });
+    const top = qNthElement(qOwnedByBody(bodies(makeId("b")), EntityType.FACE), 0);
+    const edge = qNthElement(qOwnedByBody(bodies(makeId("b")), EntityType.EDGE), 0);
+"#;
+
+#[test]
+fn a_chamfer_by_two_offsets_takes_a_wedge() {
+    // A right wedge of 1 by 3 along an edge of 10.
+    let v = number(&format!(
+        r#"{BLOCK}
+        opChamfer(context, makeId("c"), {{ "entities" : edge, "chamferType" : ChamferType.TWO_OFFSETS,
+            "width1" : 1 * MM, "width2" : 3 * MM }});
+        return volume(makeId("b"));"#
+    ));
+    close(v, 1000.0 - 0.5 * 1.0 * 3.0 * 10.0, 1e-9);
+}
+
+#[test]
+fn a_chamfer_by_offset_and_angle_takes_a_wedge() {
+    // 2 on one face at 30° to it: 2 tan 30° on the other.
+    let v = number(&format!(
+        r#"{BLOCK}
+        opChamfer(context, makeId("c"), {{ "entities" : edge, "chamferType" : ChamferType.OFFSET_ANGLE,
+            "width" : 2 * MM, "angle" : 30 * degree }});
+        return volume(makeId("b"));"#
+    ));
+    close(
+        v,
+        1000.0 - 0.5 * 2.0 * 2.0 * 30f64.to_radians().tan() * 10.0,
+        1e-9,
+    );
+}
+
+#[test]
+fn a_fillet_of_a_face_rounds_the_edges_round_it() {
+    // Four edges of 10 rounded by 1, each less (1 − π/4) along it, and at each corner what
+    // two of them take twice: ∫ (1 − √(1 − z²))² dz = 5/3 − π/2.
+    let v = number(&format!(
+        r#"{BLOCK}
+        opFillet(context, makeId("f"), {{ "entities" : top, "radius" : 1 * MM }});
+        return volume(makeId("b"));"#
+    ));
+    let pi = std::f64::consts::PI;
+    close(
+        v,
+        1000.0 - 40.0 * (1.0 - pi / 4.0) + 4.0 * (5.0 / 3.0 - pi / 2.0),
+        1e-6,
+    );
+}
+
+#[test]
+fn a_shell_outward_walls_the_block_outside() {
+    // The block left hollow, open at one face: a wall of 1 round the other five. Its volume
+    // between the sharp box's (12 · 12 · 11 − 1000) and that less its rounded edges.
+    let v = number(&format!(
+        r#"{BLOCK}
+        opShell(context, makeId("s"), {{ "entities" : top, "thickness" : 1 * MM }});
+        return volume(makeId("b"));"#
+    ));
+    assert!(v > 500.0 && v <= 12.0 * 12.0 * 11.0 - 1000.0 + 1e-9, "{v}");
+}

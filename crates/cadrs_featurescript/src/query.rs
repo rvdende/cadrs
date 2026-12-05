@@ -80,6 +80,8 @@ pub enum Query {
     /// An extrude's start (`true`) or end caps.
     CapEntity(Vec<Rc<str>>, bool, Option<EntityType>),
     HasAttributeWithValue(Rc<Query>, Rc<str>, Rc<str>),
+    /// The query's entity at an index, in the order it evaluates to.
+    Nth(Rc<Query>, usize),
 }
 
 impl std::fmt::Display for Query {
