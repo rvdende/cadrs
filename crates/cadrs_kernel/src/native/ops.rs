@@ -63,6 +63,149 @@ fn tool_plane(k: &NativeKernel, tool: &SplitTool) -> Result<(P3, V3)> {
     }
 }
 
+/// The sheet of a split tool that isn't a plane: a surface body, or one curved face.
+fn tool_sheet(k: &NativeKernel, tool: &SplitTool) -> Result<Option<Body>> {
+    match tool {
+        SplitTool::Body(b) => Ok(Some((**k.get(*b)?).clone())),
+        SplitTool::Face { body, face } => {
+            let b = k.get(*body)?;
+            let f = b
+                .faces
+                .get(face.0 as usize)
+                .ok_or_else(|| KernelError::InvalidParameter(format!("unknown {face:?}")))?;
+            Ok((!matches!(f.surf, Surface::Plane { .. }))
+                .then(|| subset(b, &[face.0 as usize], false)))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// Solid `a` split by `sheet`: the solids on either side of it, as one body, with each face's
+/// source (0: `a`'s face, 1: the sheet's).
+///
+/// The part's faces are cut where the sheet crosses them and the sheet's pieces inside the part
+/// kept ([`super::boolean::split_by_sheet`]). A piece of the sheet bounds the solid on each of
+/// its sides, so each side of each piece joins the part's faces that leave its edges on that
+/// side, and those sets of faces are the solids.
+fn sheet_split(a: &Body, sheet: &Body) -> Result<(Body, Vec<(usize, usize)>)> {
+    let miss = || KernelError::InvalidParameter("The split tool doesn't cross the part".into());
+    let part =
+        || KernelError::InvalidParameter("The split tool doesn't cut the part through".into());
+    let r = super::boolean::split_by_sheet(a, sheet)?;
+    let b = &r.body;
+    let src: Vec<(usize, usize)> = r.from.iter().map(|s| s[0]).collect();
+    let nf = b.faces.len();
+    if !src.iter().any(|s| s.0 == 1) {
+        return Err(miss());
+    }
+    // A node for each face of the part and for each side of each piece of the sheet: as it
+    // faces (nf + f) and turned over (f).
+    let mut parent: Vec<usize> = (0..2 * nf).collect();
+    fn root(p: &mut [usize], mut i: usize) -> usize {
+        while p[i] != i {
+            p[i] = p[p[i]];
+            i = p[i];
+        }
+        i
+    }
+    let mut join = |x: usize, y: usize| {
+        let (x, y) = (root(&mut parent, x), root(&mut parent, y));
+        parent[x] = y;
+    };
+    let mut uses: Vec<Vec<(usize, bool)>> = vec![Vec::new(); b.edges.len()];
+    for (fi, f) in b.faces.iter().enumerate() {
+        for c in f.loops.iter().flatten() {
+            if !b.edges[c.edge].degenerate {
+                uses[c.edge].push((fi, c.fwd));
+            }
+        }
+    }
+    for u in &uses {
+        let (own, cut): (Vec<_>, Vec<_>) = u.iter().partition(|(f, _)| src[*f].0 == 0);
+        match (own.as_slice(), cut.as_slice()) {
+            ([], []) => {}
+            ([(f, _), (g, _)], []) => join(*f, *g),
+            // Two pieces of the sheet: the same sides meet when they run the edge both ways.
+            ([], [(f, x), (g, y)]) => {
+                let same = x != y;
+                join(nf + f, if same { nf + g } else { *g });
+                join(*f, if same { *g } else { nf + g });
+            }
+            // A cut: the part's face running the edge against the piece closes with the piece
+            // as it faces, the one running with it with the piece turned over.
+            ([(f, x), (g, y)], [(s, z)]) if x != y => {
+                let (against, with) = if x != z { (f, g) } else { (g, f) };
+                join(*against, nf + s);
+                join(*with, *s);
+            }
+            // The sheet ends inside the part, or meets it some other way.
+            _ => return Err(part()),
+        }
+    }
+    let roots: Vec<usize> = (0..2 * nf).map(|i| root(&mut parent, i)).collect();
+    let sheet_faces = || (0..nf).filter(|f| src[*f].0 == 1);
+    // A piece with both its sides in one solid separates nothing.
+    if sheet_faces().any(|f| roots[f] == roots[nf + f]) {
+        return Err(part());
+    }
+    let mut cells: Vec<usize> = sheet_faces()
+        .flat_map(|f| [roots[f], roots[nf + f]])
+        .collect();
+    cells.sort_unstable();
+    cells.dedup();
+    // (The part's faces no piece reaches: a void or a lump the sheet misses.)
+    let untouched = usize::MAX;
+    cells.push(untouched);
+    let mut out = Body::default();
+    let mut from = Vec::new();
+    for cell in cells {
+        let mut piece = Body {
+            verts: b.verts.clone(),
+            edges: b.edges.clone(),
+            ..Body::default()
+        };
+        for f in 0..nf {
+            if src[f].0 == 0 {
+                let own = if cells_has(&roots, nf, &src, roots[f]) {
+                    roots[f]
+                } else {
+                    untouched
+                };
+                if own == cell {
+                    piece.faces.push(b.faces[f].clone());
+                    from.push(src[f]);
+                }
+                continue;
+            }
+            for (node, turned) in [(nf + f, false), (f, true)] {
+                if roots[node] == cell {
+                    let mut face = b.faces[f].clone();
+                    if turned {
+                        Body::reverse_face(&mut face);
+                    }
+                    piece.faces.push(face);
+                    from.push(src[f]);
+                }
+            }
+        }
+        if piece.faces.is_empty() {
+            continue;
+        }
+        super::unify::compact(&mut piece);
+        out.append(&piece);
+    }
+    super::boolean::assemble_shells(&mut out).map_err(|_| part())?;
+    if out.solids.len() < 2 || out.shells.iter().any(|s| !s.closed) {
+        return Err(part());
+    }
+    Ok((out, from))
+}
+
+/// Whether the solid of root `r` has a side of a piece of the sheet.
+fn cells_has(roots: &[usize], nf: usize, src: &[(usize, usize)], r: usize) -> bool {
+    (0..nf).any(|f| src[f].0 == 1 && (roots[f] == r || roots[nf + f] == r))
+}
+
 /// A box on one side of a plane, covering `bb`.
 pub(crate) fn half_space_box(o: P3, n: V3, bb: &Bbox) -> Result<Body> {
     let size = bb.diagonal() * 2.0 + (bb.center() - o).norm() * 2.0 + 10.0;
@@ -99,6 +242,28 @@ pub fn split(
     tool: &SplitTool,
     source: u64,
 ) -> Result<OpResult> {
+    if let Some(sheet) = tool_sheet(k, tool)? {
+        let (result, from) = sheet_split(&std::sync::Arc::clone(k.get(body)?), &sheet)?;
+        let mut history = History::default();
+        for (i, (owner, f)) in from.into_iter().enumerate() {
+            let face = FaceId(i as u64);
+            if owner == 0 {
+                let input = InputFace {
+                    body,
+                    face: FaceId(f as u64),
+                };
+                history.modified.push((face, input));
+            } else {
+                history
+                    .generated
+                    .push((face, Origin::StartCap { region: source }));
+            }
+        }
+        return Ok(OpResult {
+            bodies: vec![k.insert(result)],
+            history,
+        });
+    }
     let (o, n) = tool_plane(k, tool)?;
     let a = std::sync::Arc::clone(k.get(body)?);
     let bb = a.bbox();
@@ -180,10 +345,9 @@ pub fn split_faces(
     }
     let a = std::sync::Arc::clone(k.get(body)?);
     let list: Vec<usize> = faces.iter().map(|f| f.0 as usize).collect();
-    let r: BoolOut = if let SplitTool::Body(sheet) = tool {
-        // A surface body (a sketch's curves swept through the part): the faces cut where it
-        // crosses them.
-        let sheet = std::sync::Arc::clone(k.get(*sheet)?);
+    let r: BoolOut = if let Some(sheet) = tool_sheet(k, tool)? {
+        // A surface body (a sketch's curves swept through the part) or a curved face: the
+        // faces cut where it crosses them.
         imprint(&a, &sheet, Some(list.clone()))?
     } else {
         let (o, n) = tool_plane(k, tool)?;

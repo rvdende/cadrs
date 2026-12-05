@@ -1,0 +1,11 @@
+Before (main, 78163283):
+
+  test pattern::split_by_a_sketch_on_a_face ... FAILED
+  rebuild errors: [(FeatureId(..), "Split failed: splitting by a surface body is not supported by this kernel")]
+
+After:
+
+  test pattern::split_by_a_curved_surface ... ok
+  test pattern::split_by_a_sketch_on_a_face ... ok
+  test pattern::split_types_and_options ... ok
+  test reference_parts::case_22_split_body ... ok

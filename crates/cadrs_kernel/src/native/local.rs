@@ -202,7 +202,8 @@ fn tangent_lines(b: &Body, surfs: &[Surface], ef: &super::topo::EdgeFaces) -> Ve
 /// common normal onto the first new surface, a cubic through them, when that lies on both new
 /// surfaces and they are still tangent there. (Intersecting tangent surfaces is
 /// ill-conditioned: a rounded corner's patch and the round beside it, both moved in by a shell,
-/// were met 0.4 off.) None otherwise, or when its ends aren't `p0` and `p1`.
+/// were met 0.4 off.) With how far it lies off the second ([`rail_slack`] bounds it). None
+/// otherwise, or when `p0` and `p1` aren't on it.
 fn tangent_curve(
     b: &Body,
     surfs: &[Surface],
@@ -210,11 +211,12 @@ fn tangent_curve(
     e: usize,
     p0: &P3,
     p1: &P3,
-) -> Option<Curve> {
+) -> Option<(Curve, f64)> {
     let ed = &b.edges[e];
     if ed.degenerate || fs.len() != 2 || fs[0] == fs[1] {
         return None;
     }
+    let slack = rail_slack(b, surfs, e, (fs[0], fs[1]));
     let (fa, fb) = (&b.faces[fs[0]], &b.faces[fs[1]]);
     let normal = |s: &Surface, sense: bool, p: &P3| {
         let (u, v) = s.project(p, None);
@@ -233,7 +235,8 @@ fn tangent_curve(
             normal(&fa.surf, fa.sense, &q),
             normal(&fb.surf, fb.sense, &q),
         );
-        if na.dot(&nb) < 1.0 - tol::ANGULAR {
+        // (A fitted blend's normal is off its neighbour's by about its slack over its size.)
+        if na.dot(&nb) < 1.0 - tol::ANGULAR.max(slack * slack).min(tol::ANGULAR_POINT) {
             if crate::native::env_flag!("CADRS_DRAFT_DEBUG") {
                 eprintln!(
                     "tangent_curve {e}: not tangent at {t}: {:e}",
@@ -261,29 +264,47 @@ fn tangent_curve(
         }
         moved.push(q + na * s);
     }
-    let close = tol::point();
-    if (moved[0] - p0).norm() > close || (moved[n] - p1).norm() > close {
+    let close = tol::point().max(slack);
+    // The new ends are the moved rail's own, or lie along it (a shell that cuts a blend short
+    // at an opening moves its ends in along the rail).
+    let pinned = (moved[0] - p0).norm() <= close && (moved[n] - p1).norm() <= close;
+    if pinned {
+        moved[0] = *p0;
+        moved[n] = *p1;
+    }
+    let c = Curve::Nurbs(std::sync::Arc::new(super::nurbs::NurbsCurve::interpolate(
+        &moved, &ts, 3, None, None,
+    )));
+    let (lo, hi) = (ts[0].min(ts[n]), ts[0].max(ts[n]));
+    let (ta, tb) = (c.closest(p0, lo, hi), c.closest(p1, lo, hi));
+    if !pinned && ((c.point(ta) - p0).norm() > close || (c.point(tb) - p1).norm() > close) {
         if crate::native::env_flag!("CADRS_DRAFT_DEBUG") {
             eprintln!(
                 "tangent_curve {e}: ends {:e} {:e} off",
-                (moved[0] - p0).norm(),
-                (moved[n] - p1).norm()
+                (c.point(ta) - p0).norm(),
+                (c.point(tb) - p1).norm()
             );
         }
         return None;
     }
-    moved[0] = *p0;
-    moved[n] = *p1;
-    let c = Curve::Nurbs(std::sync::Arc::new(super::nurbs::NurbsCurve::interpolate(
-        &moved, &ts, 3, None, None,
-    )));
+    let (ta, tb) = (ta.min(tb), ta.max(tb));
+    let ts: Vec<f64> = (0..=n)
+        .map(|i| ta + (tb - ta) * i as f64 / n as f64)
+        .collect();
+    // (Off the second surface by as much as the old rail's faces allow: [`rail_slack`].)
+    let mut worst = 0.0f64;
     let ok = ts.windows(2).all(|w| {
         let p = c.point(0.5 * (w[0] + w[1]));
-        fs.iter().all(|&f| surfs[f].distance(&p) < tol::CONFUSION)
+        let off = fs
+            .iter()
+            .map(|&f| surfs[f].distance(&p))
+            .fold(0.0, f64::max);
+        worst = worst.max(off);
+        off < slack
             && normal(&surfs[fs[0]], true, &p)
                 .cross(&normal(&surfs[fs[1]], true, &p))
                 .norm()
-                < 1e-6
+                < 1e-6f64.max(slack)
     });
     if !ok && crate::native::env_flag!("CADRS_DRAFT_DEBUG") {
         let worst = ts
@@ -297,7 +318,105 @@ fn tangent_curve(
             .fold(0.0, f64::max);
         eprintln!("tangent_curve {e}: off the new surfaces by {worst:e}");
     }
-    ok.then_some(c)
+    ok.then_some((c, worst))
+}
+
+/// Where the rail `e` (an edge its faces `f0` and `f1` are tangent along, no line or circle)
+/// ends at vertex `v` once the faces have moved: the rail's points go along the faces' common
+/// normal onto `f0`'s new surface, and the end is where that path crosses `others`, the other
+/// new surfaces at the vertex. None when the faces aren't tangent there, or the path leaves
+/// the rail's own range before it crosses.
+fn rail_end(
+    b: &Body,
+    surfs: &[Surface],
+    e: usize,
+    (f0, f1): (usize, usize),
+    v: usize,
+    others: &[&Surface],
+) -> Option<(P3, f64)> {
+    let ed = &b.edges[e];
+    let (fa, fb) = (&b.faces[f0], &b.faces[f1]);
+    let slack = rail_slack(b, surfs, e, (f0, f1));
+    let normal = |f: &super::topo::Face, p: &P3| {
+        let (u, v) = f.surf.project(p, None);
+        f.surf.normal(u, v) * if f.sense { 1.0 } else { -1.0 }
+    };
+    let size = 1.0 + (ed.point(ed.t[1]) - ed.point(ed.t[0])).norm();
+    let moved = |t: f64| -> Option<P3> {
+        let q = ed.point(t);
+        let (na, nb) = (normal(fa, &q), normal(fb, &q));
+        if na.dot(&nb) < 1.0 - tol::ANGULAR_POINT {
+            return None;
+        }
+        // Along the normal onto the new surface (Newton on the signed distance).
+        let mut s = 0.0;
+        for _ in 0..30 {
+            let h = tol::DIFF_STEP * size;
+            let f = super::ssi::sdist(&surfs[f0], &(q + na * s));
+            let g = (super::ssi::sdist(&surfs[f0], &(q + na * (s + h)))
+                - super::ssi::sdist(&surfs[f0], &(q + na * (s - h))))
+                / (2.0 * h);
+            if g.abs() < tol::DEGENERATE {
+                return None;
+            }
+            let ds = f / g;
+            s -= ds;
+            if ds.abs() < 1e-15 * size {
+                break;
+            }
+        }
+        Some(q + na * s)
+    };
+    let (lo, hi) = (ed.t[0].min(ed.t[1]), ed.t[0].max(ed.t[1]));
+    let at_start = ed.v[0] == v;
+    let end = if at_start { ed.t[0] } else { ed.t[1] };
+    let inward = if at_start {
+        ed.t[1] - ed.t[0]
+    } else {
+        ed.t[0] - ed.t[1]
+    };
+    let off = |t: f64| Some(super::ssi::sdist(others[0], &moved(t)?));
+    // Secant from the rail's end, a thousandth of it in.
+    let (mut t0, mut t1) = (end, end + inward * 1e-3);
+    let (mut g0, mut g1) = (off(t0)?, off(t1)?);
+    for _ in 0..60 {
+        if g1.abs() < tol::ROUNDOFF_FINE * size || (g1 - g0).abs() < tol::TINY {
+            break;
+        }
+        let t2 = t1 - g1 * (t1 - t0) / (g1 - g0);
+        if !(lo - tol::REL..=hi + tol::REL).contains(&t2) {
+            return None;
+        }
+        (t0, g0) = (t1, g1);
+        t1 = t2.clamp(lo, hi);
+        g1 = off(t1)?;
+    }
+    let p = moved(t1)?;
+    others
+        .iter()
+        .all(|s| s.distance(&p) < tol::CONFUSION)
+        .then_some((p, slack))
+}
+
+/// How far the new surfaces of the faces `f0` and `f1` may lie from their rail `e` moved with
+/// them: a blend fitted through sections lies off its rail between them, and its normal off
+/// the other face's, and its offset is as far off the other's again (twice that, and
+/// [`tol::CONFUSION`]).
+fn rail_slack(b: &Body, surfs: &[Surface], e: usize, (f0, f1): (usize, usize)) -> f64 {
+    let ed = &b.edges[e];
+    let (fa, fb) = (&b.faces[f0], &b.faces[f1]);
+    let mut slack = 0.0f64;
+    for i in 0..=16 {
+        let q = ed.point(ed.t[0] + (ed.t[1] - ed.t[0]) * i as f64 / 16.0);
+        let n = |f: &super::topo::Face| {
+            let (u, v) = f.surf.project(&q, None);
+            f.surf.normal(u, v) * if f.sense { 1.0 } else { -1.0 }
+        };
+        let off = fa.surf.distance(&q).max(fb.surf.distance(&q));
+        let moved = surfs[f0].distance(&q).max(surfs[f1].distance(&q));
+        slack = slack.max(off + (n(fa) - n(fb)).norm() * moved);
+    }
+    tol::CONFUSION + 2.0 * slack
 }
 
 /// The point near `p` where the lines or circles `a` and `b` cross: each curve's nearest
@@ -1205,6 +1324,36 @@ pub(crate) fn replace_surfaces_checked(
                 .all(|s| s.distance(&p) < tol::CONFUSION)
                 .then_some(p)
         };
+        // At the end of a rail that is no line or circle (a blend of a drafted wall): where the
+        // rail, moved with its faces, crosses the other faces.
+        let on_rail = || {
+            ve[v].iter().copied().find_map(|e| {
+                let ed = &b.edges[e];
+                if ed.degenerate
+                    || ef[e].len() != 2
+                    || ef[e][0] == ef[e][1]
+                    || tangent.iter().any(|(x, _)| *x == e)
+                {
+                    return None;
+                }
+                let others: Vec<&Surface> = vf[v]
+                    .iter()
+                    .filter(|f| !ef[e].contains(f))
+                    .map(|&f| &surfs[f])
+                    .collect();
+                if others.is_empty() {
+                    return None;
+                }
+                let (p, slack) = rail_end(b, surfs, e, (ef[e][0], ef[e][1]), v, &others)?;
+                let off = fs.iter().map(|s| s.distance(&p)).fold(0.0, f64::max);
+                if crate::native::env_flag!("CADRS_DRAFT_DEBUG") {
+                    eprintln!(
+                        "rail end of edge {e} at vertex {v}: {p:?}, off {off:e} of {slack:e}"
+                    );
+                }
+                (off < slack).then_some((p, off))
+            })
+        };
         let p = on_pole()
             .or_else(on_lines)
             .or(on_line)
@@ -1212,6 +1361,13 @@ pub(crate) fn replace_surfaces_checked(
             .or_else(|| patch_corner(&fs, b.verts[v].p))
             .or_else(on_kept)
             .or_else(|| meet(&fs, b.verts[v].p))
+            .or_else(|| {
+                // (As far off the fitted surface as the blend is off its rail: the vertex
+                // says so.)
+                let (p, off) = on_rail()?;
+                out.verts[v].tol = out.verts[v].tol.max(off * 1.01);
+                Some(p)
+            })
             .or_else(|| {
                 if crate::native::env_flag!("CADRS_BOOL_DEBUG") {
                     let old = b.verts[v].p;
@@ -1282,7 +1438,10 @@ pub(crate) fn replace_surfaces_checked(
             c.clone()
         } else if let Some(c) = swept_line(surfs, fs, &ed.curve, &p0, &p1) {
             c
-        } else if let Some(c) = tangent_curve(b, surfs, fs, e, &p0, &p1) {
+        } else if let Some((c, off)) = tangent_curve(b, surfs, fs, e, &p0, &p1) {
+            if off > tol::CONFUSION {
+                out.edges[e].tol = out.edges[e].tol.max(off * 1.01);
+            }
             c
         } else if let Some(c) = (fs.len() == 2)
             .then(|| patch_boundary_in_plane(&surfs[fs[0]], &surfs[fs[1]], &p0, &p1))
@@ -1427,8 +1586,19 @@ pub(crate) fn replace_surfaces_checked(
                     ))
                 );
             }
+            // (A vertex set off a fitted face ([`rail_end`]) is as far off this curve, over
+            // the sine of the angle the faces meet at: the vertices then say how far.)
+            let ends = out.verts[ed.v[0]].tol + out.verts[ed.v[1]].tol;
+            let loose = ends > 4.0 * super::topo::TOL_MIN;
             match best {
                 Some((d, c)) if d <= tol::point() => c,
+                Some((d, c)) if loose && d <= 4.0 * ends => {
+                    for (v, p) in [(ed.v[0], p0), (ed.v[1], p1)] {
+                        let gap = (c.point(c.closest(&p, -1e12, 1e12)) - p).norm();
+                        out.verts[v].tol = out.verts[v].tol.max(gap * 1.01);
+                    }
+                    c
+                }
                 // None through both ends (the general intersection's sampling stepped over a
                 // sliver of it: a huge drafted cylinder's arc): traced between them.
                 _ => trace_between(sa, sb, ed, (b.verts[ed.v[0]].p, b.verts[ed.v[1]].p), p0, p1)
