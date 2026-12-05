@@ -27,7 +27,6 @@ case_221_vase1
 case_223_vase3
 case_226_blade_hub
 case_229_loft_brick
-case_231_box_extrusion2
 case_234_nurb_cone
 case_235_cube_sphere2
 case_237_knife

@@ -15,6 +15,7 @@
 //!   up to the other, and the two joined: slots from narrow to wider than the torus's hole.
 //! - #482: a tapered cylinder lofted between two circles, its rims rounded and shelled, against
 //!   the same cylinder extruded and drafted.
+//! - #515: the foot of a post on a plate whose walls are tangent to the post, rounded.
 //!
 //! A test that fails today is `#[ignore]`d with the gap it waits on, as the springrep suites'.
 
@@ -1575,5 +1576,284 @@ fn a_lofted_frustum_rounds_and_shells_as_the_drafted_one() {
                 }
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// #515: the foot of a post on a plate whose side walls are tangent to the post.
+
+/// A plate `h` thick round two posts (radius `ra` at the origin, `rb` at (0, `d`)), its walls
+/// the posts' common tangents, the posts standing `up` above z = 0, their seams at the angle
+/// `seam` from X.
+fn posts_on_a_plate(k: &mut NativeKernel, [ra, rb, d, h, up]: [f64; 5], seam: f64) -> BodyId {
+    let (s, c) = ((ra - rb) / d, (1.0 - ((ra - rb) / d).powi(2)).sqrt());
+    let outline = [
+        (ra * c, ra * s),
+        (rb * c, d + rb * s),
+        (-rb * c, d + rb * s),
+        (-ra * c, ra * s),
+    ];
+    let plate = polygon(k, &outline, h);
+    let mut post = |y: f64, r: f64| {
+        let turned = Plane {
+            origin: Point3::new(0.0, y, 0.0),
+            x_dir: nalgebra::Unit::new_normalize(Vector3::new(seam.cos(), seam.sin(), 0.0)),
+            ..Plane::top()
+        };
+        rod(k, turned, (0.0, 0.0), r, up)
+    };
+    let (a, b) = (post(0.0, ra), post(d, rb));
+    k.boolean(BoolOp::Union, plate, &[a, b]).unwrap().bodies[0]
+}
+
+/// What a fillet of radius `r` adds round the foot of a post of radius `a`, over the `sweep` of
+/// it between two walls tangent to the post: at `rho` from the axis each wall takes
+/// acos(a/rho) off the sweep.
+fn foot_between_tangent_walls(a: f64, sweep: f64, r: f64) -> f64 {
+    // rho = a + r·u², smooth at the post, where the walls' part grows as a square root.
+    integral(
+        |u| {
+            let x = r * u * u;
+            let rho = a + x;
+            let height = r - (r * r - (r - x) * (r - x)).max(0.0).sqrt();
+            height * rho * (sweep - 2.0 * (a / rho).acos()) * 2.0 * r * u
+        },
+        0.0,
+        1.0,
+        20_000,
+    )
+}
+
+/// Issue #515: the fillet round the foot ran on past the plate's walls as a fin in the air. It
+/// ends flush with them, wherever the post's seam is: clear of the foot, at either end of it, or
+/// in it (near an end, the fillet's end running back past it).
+#[test]
+fn a_foot_between_walls_tangent_to_its_post_rounds_flush_with_them() {
+    let dims @ [ra, rb, d, h, _]: [f64; 5] = [30.0, 15.0, 80.0, 14.1, 48.58];
+    let lean = ((ra - rb) / d).asin();
+    for (at, a, sweep) in [(0.0, ra, PI - 2.0 * lean), (d, rb, PI + 2.0 * lean)] {
+        for seam in [0.0, lean, 0.5 * PI, PI - lean, -0.5 * PI] {
+            for r in [0.5, 2.0, 5.0, 8.0] {
+                let what = format!("post of radius {a}, seam at {seam}, r {r}");
+                let mut k = NativeKernel::new();
+                let b = posts_on_a_plate(&mut k, dims, seam);
+                let foot: Vec<EdgeId> = k
+                    .edges(b)
+                    .unwrap()
+                    .iter()
+                    .filter(|e| {
+                        let m = e.mid;
+                        (m.z - h).abs() < 1e-6 && (m.x.hypot(m.y - at) - a).abs() < 1e-6
+                    })
+                    .map(|e| e.id)
+                    .collect();
+                assert!(!foot.is_empty(), "{what}: no foot");
+                let want = foot_between_tangent_walls(a, sweep, r);
+                // A conic as round as the circle, which the blend tool builds (not yet where the
+                // seam splits the foot).
+                if foot.len() == 1 {
+                    let rho = 0.5f64.sqrt() / (1.0 + 0.5f64.sqrt());
+                    let spec = FilletSpec {
+                        profile: FilletProfile::Conic { rho },
+                        ..FilletSpec::radius(r)
+                    };
+                    let f = k
+                        .fillet_with(b, &foot, &spec)
+                        .unwrap_or_else(|e| panic!("{what}, conic: {e}"))
+                        .bodies[0];
+                    sound(&k, f, &what);
+                    let added = volume(&k, f) - volume(&k, b);
+                    close(added, want, 1e-5 * want, &format!("{what}, conic"));
+                }
+                let f = k
+                    .fillet_with(b, &foot, &FilletSpec::radius(r))
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                sound(&k, f.bodies[0], &what);
+                let added = volume(&k, f.bodies[0]) - volume(&k, b);
+                close(added, want, 1e-6 * want, &what);
+                for (_, o) in &f.history.generated {
+                    assert!(
+                        matches!(o, Origin::FromEdge { body, edge } if *body == b && foot.contains(edge)),
+                        "{what}: a face from {o:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The outline of a post symmetric about X and Y, its sides upright where it crosses X.
+#[derive(Debug, Clone, Copy)]
+enum PostOutline {
+    /// An ellipse of semi-axes `a` along X and `b` along Y, its seam at the parameter `seam`.
+    Ellipse { a: f64, b: f64, seam: f64 },
+    /// A cubic spline over y > 0 and its mirror image: `a` from the centre along X, `3b/4` of
+    /// its poles' height `b` along Y.
+    Spline { a: f64, b: f64 },
+    /// The same as one closed spline, starting at the side.
+    Closed { a: f64, b: f64 },
+}
+
+impl PostOutline {
+    fn curves(self) -> Vec<Curve2> {
+        match self {
+            Self::Ellipse { a, b, seam } => vec![Curve2::EllipseArc {
+                center: Point2::origin(),
+                major_radius: a,
+                minor_radius: b,
+                rotation: 0.0,
+                start: seam,
+                sweep: 2.0 * PI,
+                source: None,
+            }],
+            Self::Closed { a, b } => vec![Curve2::Spline {
+                degree: 3,
+                knots: vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0],
+                poles: [
+                    (a, 0.0),
+                    (a, b),
+                    (-a, b),
+                    (-a, 0.0),
+                    (-a, -b),
+                    (a, -b),
+                    (a, 0.0),
+                ]
+                .map(|(x, y)| Point2::new(x, y))
+                .to_vec(),
+                weights: vec![],
+                source: None,
+            }],
+            Self::Spline { a, b } => [1.0, -1.0]
+                .map(|s| Curve2::Bezier {
+                    poles: [(s * a, 0.0), (s * a, s * b), (-s * a, s * b), (-s * a, 0.0)]
+                        .map(|(x, y)| Point2::new(x, y)),
+                    source: None,
+                })
+                .to_vec(),
+        }
+    }
+
+    /// Half its width along X.
+    fn half_width(self) -> f64 {
+        match self {
+            Self::Ellipse { a, .. } | Self::Spline { a, .. } | Self::Closed { a, .. } => a,
+        }
+    }
+
+    /// Its point and derivative at `t`, from the side (0) to the top (1).
+    fn at(self, t: f64) -> (Vector2<f64>, Vector2<f64>) {
+        match self {
+            Self::Ellipse { a, b, .. } => {
+                let (s, c) = (0.5 * PI * t).sin_cos();
+                (
+                    Vector2::new(a * c, b * s),
+                    Vector2::new(-a * s, b * c) * (0.5 * PI),
+                )
+            }
+            Self::Spline { a, b } | Self::Closed { a, b } => {
+                let (t, u) = (0.5 * t, 1.0 - 0.5 * t);
+                (
+                    Vector2::new(
+                        a * (u * u * (u + 3.0 * t) - t * t * (t + 3.0 * u)),
+                        3.0 * b * t * u,
+                    ),
+                    Vector2::new(-6.0 * a * t * u, 1.5 * b * (u - t)),
+                )
+            }
+        }
+    }
+
+    /// What a fillet of radius `r` adds round its foot over y > 0, between walls at its sides.
+    fn foot(self, r: f64) -> f64 {
+        let a = self.half_width();
+        // The length within the walls of the outline's offset by `x`: the outline's own from
+        // where the offset meets the wall, and x for each radian it turns.
+        let within = |x: f64| {
+            let off = |t: f64| {
+                let (p, d) = self.at(t);
+                p.x + x * d.y / d.norm()
+            };
+            let (mut lo, mut hi) = (0.0, 1.0);
+            for _ in 0..60 {
+                let m = 0.5 * (lo + hi);
+                if off(m) > a { lo = m } else { hi = m }
+            }
+            let d = self.at(lo).1;
+            let length = integral(|t| self.at(t).1.norm(), lo, 1.0, 200);
+            2.0 * (length + x * d.y.atan2(-d.x))
+        };
+        // x = r·u², as in [`foot_between_tangent_walls`].
+        integral(
+            |u| {
+                let x = r * u * u;
+                let height = r - (r * r - (r - x) * (r - x)).max(0.0).sqrt();
+                height * within(x) * 2.0 * r * u
+            },
+            0.0,
+            1.0,
+            2_000,
+        )
+    }
+}
+
+/// The fillet of radius `r` round the foot of a post of this outline, on a plate whose walls are
+/// tangent to its sides, ends flush with them.
+fn a_foot_rounds_flush(outline: PostOutline, r: f64) {
+    let what = format!("{outline:?}, r {r}");
+    let (a, h) = (outline.half_width(), 14.0);
+    let mut k = NativeKernel::new();
+    let plate = polygon(&mut k, &[(a, 0.0), (a, 80.0), (-a, 80.0), (-a, 0.0)], h);
+    let post = prism(&mut k, Plane::top(), outline.curves(), 48.0);
+    let b = k.boolean(BoolOp::Union, plate, &[post]).unwrap().bodies[0];
+    let foot: Vec<EdgeId> = k
+        .edges(b)
+        .unwrap()
+        .iter()
+        .filter(|e| (e.mid.z - h).abs() < 1e-6 && e.curve != CurveKind::Line)
+        .map(|e| e.id)
+        .collect();
+    assert!(!foot.is_empty(), "{what}: no foot");
+    let f = k
+        .fillet_with(b, &foot, &FilletSpec::radius(r))
+        .unwrap_or_else(|e| panic!("{what}: {e}"))
+        .bodies[0];
+    sound(&k, f, &what);
+    let want = outline.foot(r);
+    close(volume(&k, f) - volume(&k, b), want, 1e-4 * want, &what);
+}
+
+#[test]
+fn a_foot_between_walls_tangent_to_an_elliptical_post_rounds_flush_with_them() {
+    for (a, b) in [(30.0, 20.0), (20.0, 30.0)] {
+        for seam in [0.0, 0.5 * PI, PI, -0.5 * PI] {
+            for r in [2.0, 5.0] {
+                a_foot_rounds_flush(PostOutline::Ellipse { a, b, seam }, r);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_foot_between_walls_tangent_to_a_spline_post_rounds_flush_with_them() {
+    for (a, b) in [(30.0, 30.0), (20.0, 40.0)] {
+        for r in [2.0, 5.0] {
+            a_foot_rounds_flush(PostOutline::Spline { a, b }, r);
+            a_foot_rounds_flush(PostOutline::Closed { a, b }, r);
+        }
+    }
+}
+
+#[test]
+#[ignore = "a seam leaves a piece of the foot shorter than the fillet's end runs back over, and the pieces (B-splines) aren't joined"]
+fn a_foot_of_an_elliptical_post_split_by_its_seam_near_a_wall_rounds_flush() {
+    for seam in [0.1, PI - 0.1] {
+        a_foot_rounds_flush(
+            PostOutline::Ellipse {
+                a: 30.0,
+                b: 20.0,
+                seam,
+            },
+            5.0,
+        );
     }
 }

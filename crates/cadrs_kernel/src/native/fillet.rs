@@ -43,6 +43,7 @@ use crate::*;
 use std::collections::HashMap;
 
 mod fan;
+mod seam;
 use fan::{Fan, FanPlan, fan_corner, fan_face};
 
 /// A hair, a fraction of the radius (plus one): how near a crossing found again to the strip's
@@ -12767,6 +12768,39 @@ pub(crate) type Ratio = (f64, Option<Vec<(f64, f64)>>);
 pub(crate) type Slopes = Option<Vec<f64>>;
 
 fn local_blend(
+    b: &Body,
+    input: BodyId,
+    edges: &[RadiusLaw],
+    slopes: &[Slopes],
+    ratios: &[Ratio],
+    flat: bool,
+) -> Result<(Body, Vec<Vec<FaceSrc>>)> {
+    local_blend_as_is(b, input, edges, slopes, ratios, flat).or_else(|e| {
+        // (Left to the blend tool on purpose, or no ball fits: no seam's doing.)
+        if matches!(&e, KernelError::Unsupported(why) if *why == APART)
+            || matches!(
+                &e,
+                KernelError::TooLarge { .. } | KernelError::InvalidParameter(_)
+            )
+        {
+            return Err(e);
+        }
+        let Some(t) = seam::turned(b, edges, slopes, ratios) else {
+            return Err(e);
+        };
+        debug(|| format!("{e}; again with the seams turned away from the picked edges"));
+        match local_blend_as_is(&t.body, input, &t.laws, &t.slopes, &t.ratios, flat) {
+            Ok((out, src)) => Ok((out, t.in_input(src, input))),
+            Err(again) => {
+                debug(|| format!("with the seams turned: {again}"));
+                Err(e)
+            }
+        }
+    })
+}
+
+/// [`local_blend`] with the body's seams where they are.
+fn local_blend_as_is(
     b: &Body,
     input: BodyId,
     edges: &[RadiusLaw],
