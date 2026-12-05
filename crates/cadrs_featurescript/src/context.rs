@@ -1725,24 +1725,26 @@ fn geometry(cx: &mut Context, name: &str, args: &[Value]) -> R<Value> {
                                         })
                                     })
                                     .collect();
-                                match holds[..] {
-                                    [one] => Some(one),
-                                    _ => {
-                                        use cadrs_kernel::DistanceTarget as T;
-                                        let mut found = None;
-                                        for &j in &holds {
-                                            let d = kernel(cx.kernel.min_distance(
-                                                &T::Body(ids[i]),
-                                                &T::Body(pieces[j]),
-                                            ))?;
-                                            if d.distance < 1e-6 {
-                                                found = Some(j);
-                                                break;
-                                            }
-                                        }
-                                        found
+                                // (By its edges' middles, none outside the piece: a body
+                                // that only touches a larger one lies in that one's box too.)
+                                let mut on: Vec<Point3<f64>> = kernel(cx.kernel.edges(ids[i]))?
+                                    .iter()
+                                    .filter(|e| e.length > 0.0)
+                                    .map(|e| e.mid)
+                                    .collect();
+                                if on.is_empty() {
+                                    on.push(bb.min + (bb.max - bb.min) * 0.5);
+                                }
+                                let mut found = None;
+                                for &j in &holds {
+                                    let classes =
+                                        kernel(cx.kernel.classify_many(pieces[j], &on, 1e-6))?;
+                                    if !classes.contains(&cadrs_kernel::PointClass::Outside) {
+                                        found = Some(j);
+                                        break;
                                     }
                                 }
+                                found
                             };
                             if let Some(j) = piece
                                 && owner[j].is_none()
