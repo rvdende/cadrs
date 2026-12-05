@@ -10,6 +10,7 @@
 //! result (the job cache).
 
 use bevy::prelude::*;
+use cadrs_app::user_machines;
 use cadrs_core::cam::cadrs_cam::cutter::{FormPoint, FormProfile};
 use cadrs_core::cam::cadrs_cam::feeds::{self, WorkMaterial};
 use cadrs_core::cam::cadrs_cam::machine::{Machine, MachineKind, catalog};
@@ -570,6 +571,10 @@ pub fn edit_machine(world: &mut World, job: CamId) {
         return;
     };
     let Some(j) = cam.job(job) else { return };
+    // (A machine file copied into the folder since the app started is in the list.)
+    for e in user_machines::reload() {
+        warn!("user machines: {e}");
+    }
     let (machine, from) = match &j.machine {
         Some(m) => (m.clone(), None),
         None => (catalog().remove(0), Some(0)),
@@ -1001,8 +1006,15 @@ fn apply_changes(world: &mut World, changes: Vec<FieldChange>, files: Vec<std::p
 }
 
 fn is_button_key(k: &str) -> bool {
-    matches!(k, "lib-import" | "lib-export" | "open-builder" | "form-add")
-        || k.starts_with("form-del-")
+    matches!(
+        k,
+        "lib-import"
+            | "lib-export"
+            | "open-builder"
+            | "form-add"
+            | "machine-save"
+            | "machine-remove"
+    ) || k.starts_with("form-del-")
 }
 
 fn is_pick_key(k: &str) -> bool {
@@ -1231,17 +1243,21 @@ pub fn accept(world: &mut World) {
     close(world);
 }
 
-/// Reads text fields typed into without Enter.
-fn sync_typed_text(world: &mut World) {
+/// The dialog's text fields as they read now, by key (typed into, Enter or not).
+fn typed_text(world: &mut World) -> Vec<(String, String)> {
     let mut q = world
         .query_filtered::<(&Name, &bevy::text::EditableText), With<cadrs_ui::TextInputField>>();
-    let typed: Vec<(String, String)> = q
-        .iter(world)
+    q.iter(world)
         .filter_map(|(n, t)| {
             let key = form::key_of(super::FORM_PREFIX, n.as_str())?.strip_suffix("-field")?;
             Some((key.to_string(), t.value().to_string()))
         })
-        .collect();
+        .collect()
+}
+
+/// Reads text fields typed into without Enter.
+fn sync_typed_text(world: &mut World) {
+    let typed = typed_text(world);
     let Some((_, cam)) = active_cam_owned(world) else {
         return;
     };

@@ -1,0 +1,61 @@
+// Issue #343: a machine of one's own, kept for other documents. In the CAM Studio's Machine
+// dialog a mill is named (Builder, Model) and given its travel, and Save to my
+// machines keeps it as a file in the user's machines folder (here the run's own,
+// `machines/Haas-TM-1P.machine.json`); from then on it is in the Machine list like a built-in
+// one, and Remove from my machines takes it out again.
+// 01 the machine named, saved: the toast names its file, and Remove from my machines shows.
+// 02 another machine chosen, then the saved one again from the list: its travel is back.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Custom("with-hole"),
+        Wait(3),
+        Click(ui("insert-tab")),
+        WaitFor("create-cam-studio"),
+        Click(ui("create-cam-studio")),
+        WaitFor("cam-tree"),
+        Click(ui("cam-tb-insert")),
+        WaitFor("cam-insert-part"),
+        Click(ui("cam-insert-part")),
+        WaitFor("cam-dialog"),
+        Click(ui("cam-dialog-accept")),
+        Wait(5),
+        Click(ui("cam-tb-job")),
+        WaitFor("cam-dialog"),
+        Click(ui("cam-dialog-accept")),
+        Wait(3),
+        Click(ui("cam-tb-machine")),
+        WaitFor("cam-dialog"),
+        Click(ui("cam-f-builder-field")),
+        Key("Ctrl+A"),
+        Type("Haas"),
+        Key("Enter"),
+        Click(ui("cam-f-travel-0-field")),
+        Key("Ctrl+A"),
+        Type("762"),
+        Key("Enter"),
+        // (The model is typed without Enter: Save takes the name as it reads.)
+        Click(ui("cam-f-model-field")),
+        Key("Ctrl+A"),
+        Type("TM-1P"),
+        Click(ui("cam-f-machine-save")),
+        ExpectText("cam-toast", "Saved Haas TM-1P to"),
+        ExpectText("cam-toast", "Haas-TM-1P.machine.json"),
+        WaitFor("cam-f-machine-remove"),
+        ExpectText("cam-f-machine", "Milling machine: TM-1P"),
+        Screenshot("01-machine-saved"),
+        // The first machine of the list, then the saved one from the list.
+        Click(ui("cam-f-machine")),
+        Click(ui("cam-f-machine-option-0")),
+        ExpectText("cam-f-builder-field", "Generic"),
+        Click(ui("cam-f-machine")),
+        Click(ui("cam-f-machine-option-4")),
+        ExpectText("cam-f-builder-field", "Haas"),
+        ExpectText("cam-f-model-field", "TM-1P"),
+        ExpectText("cam-f-travel-0-field", "762"),
+        Screenshot("02-saved-machine-chosen"),
+        Click(ui("cam-dialog-accept")),
+        Wait(3),
+    ],
+)

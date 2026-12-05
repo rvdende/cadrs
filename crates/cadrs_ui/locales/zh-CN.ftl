@@ -3380,6 +3380,16 @@ cam-saved-template = 已将模板“{ $name }”保存到库中
 cam-nowhere-to-export = 没有导出位置
 cam-exported-tools = 已将 { $count } 把刀具导出到 { $path }
 cam-couldnt-write-tool-library = 无法写入刀具库：{ $error }
+cam-machine-builder = 制造商
+cam-machine-model = 型号
+cam-save-machine = 保存到我的机床
+cam-remove-machine = 从我的机床中移除
+cam-saved-machine = 已将 { $name } 保存到 { $path }
+cam-removed-machine = 已从您的机床中移除 { $name }
+cam-couldnt-save-machine = 无法保存机床：{ $error }
+cam-name-the-machine = 请先填写机床的制造商和型号
+cam-machine-name-taken = { $name } 是内置机床：请为您的机床另取名称
+cam-no-machine-folder = 没有可保存机床的位置
 cam-couldnt-read-file = 无法读取 { $path }：{ $error }
 cam-imported-tools = 已导入 { $count } 把新刀具
 

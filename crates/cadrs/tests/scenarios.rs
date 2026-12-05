@@ -2897,6 +2897,21 @@ fn scenario_cam_studio_3d() {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_cam_my_machines() {
+    // Issue #343: a machine named and saved in the Machine dialog is a file in the run's
+    // machines folder, and reads back as the machine that was saved.
+    let Some(out) = run_scenario("cam_my_machines") else {
+        return;
+    };
+    let file = out.join("machines/Haas-TM-1P.machine.json");
+    let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+    let m = cadrs_core::cam::cadrs_cam::Machine::from_json(&text).unwrap();
+    assert_eq!(m.title(), "Haas TM-1P");
+    assert_eq!(m.travel[0], 762.0);
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_cam_machine_from_assembly() {
     // A machine modelled as an assembly (issue #278): the Machine Builder with its axes and a
     // jog, the CAM Studio whose job runs on it, and the machine moving with the simulation of

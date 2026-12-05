@@ -4,13 +4,15 @@
 //! `cam-f-<key>` ([`FORM_PREFIX`], [`MachineFormPlugin`]) and warn with the same toast.
 
 use bevy::prelude::*;
-use cadrs_core::cam::cadrs_cam::machine::{Machine, MachineKind, catalog};
+use cadrs_core::cam::cadrs_cam::machine::{Machine, MachineKind};
 use cadrs_core::cam::cadrs_cam::post::LaserMode;
 use cadrs_core::cam::cadrs_cam::tool::Unit as LenUnit;
 use cadrs_ui::form::{Field, Unit, Value};
 use cadrs_ui::i18n::{tr, tr_with};
 use cadrs_ui::prelude::*;
 use cadrs_ui::{Notification, show_notification};
+
+use crate::user_machines::catalogue;
 
 /// The CAM Studio dialogs' widget names: `cam-f-<key>`.
 pub const FORM_PREFIX: &str = "cam-f-";
@@ -67,6 +69,17 @@ pub fn labels<T: Copy>(all: &[T], f: impl Fn(T) -> &'static str) -> Vec<String> 
     all.iter().map(|x| f(*x).to_string()).collect()
 }
 
+/// The catalogue's machines in the order a dialog lists them: by kind, else by title.
+fn listed(cat: &[Machine], by_kind: bool) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..cat.len()).collect();
+    if by_kind {
+        order.sort_by_key(|i| index_of(&MachineKind::ALL, cat[*i].kind));
+    } else {
+        order.sort_by_key(|i| cat[*i].title());
+    }
+    order
+}
+
 /// A machine's controller as a dialog edits it: the catalogue machine it starts from, its
 /// spindle and tool changer, and how its programs are written (the post settings, and the
 /// rotary ones for a machine with rotary axes). `kinematics`: its travel, rates and indexing
@@ -81,19 +94,14 @@ pub fn controller_fields(
 ) {
     use cadrs_core::cam::cadrs_cam::Dialect;
     let by_kind = &by_kind;
-    let cat = catalog();
+    let cat = catalogue();
     f.push(Field::check(
         "by-kind",
         &tr("cam-group-by-machine-type"),
         *by_kind,
     ));
-    let mut order: Vec<usize> = (0..cat.len()).collect();
-    if *by_kind {
-        order.sort_by_key(|i| index_of(&MachineKind::ALL, cat[*i].kind));
-    } else {
-        order.sort_by_key(|i| cat[*i].title());
-    }
-    let opts: Vec<String> = order
+    let order = listed(&cat, *by_kind);
+    let mut opts: Vec<String> = order
         .iter()
         .map(|i| {
             if *by_kind {
@@ -105,9 +113,17 @@ pub fn controller_fields(
         .collect();
     let current = order
         .iter()
-        .position(|i| cat[*i].title() == machine.title())
-        .unwrap_or(0);
-    f.push(Field::select("machine", &tr("cam-machine"), opts, current));
+        .position(|i| cat[*i].title() == machine.title());
+    // A machine of a name the list doesn't have (renamed here, or another computer's): itself.
+    if current.is_none() {
+        opts.insert(0, machine.title());
+    }
+    f.push(Field::select(
+        "machine",
+        &tr("cam-machine"),
+        opts,
+        current.unwrap_or(0),
+    ));
     f.push(Field::note(tr_with(
         "cam-machine-kind-controller",
         &[
@@ -117,6 +133,16 @@ pub fn controller_fields(
     )));
     if kinematics {
         f.push(Field::section(&tr("cam-machine")));
+        f.push(Field::text(
+            "builder",
+            &tr("cam-machine-builder"),
+            &machine.builder,
+        ));
+        f.push(Field::text(
+            "model",
+            &tr("cam-machine-model"),
+            &machine.model,
+        ));
         for (i, a) in ["X", "Y", "Z"].iter().enumerate() {
             f.push(Field::number(
                 &format!("travel-{i}"),
@@ -412,18 +438,18 @@ pub fn set_controller(
     match (key, v) {
         ("by-kind", Value::Bool(b)) => *by_kind = *b,
         ("machine", Value::Index(i)) => {
-            let cat = catalog();
-            let mut order: Vec<usize> = (0..cat.len()).collect();
-            if *by_kind {
-                order.sort_by_key(|i| index_of(&MachineKind::ALL, cat[*i].kind));
-            } else {
-                order.sort_by_key(|i| cat[*i].title());
-            }
-            if let Some(&k) = order.get(*i) {
+            let cat = catalogue();
+            let order = listed(&cat, *by_kind);
+            // (The list starts with the machine itself when its name isn't in it.)
+            let own = !cat.iter().any(|m| m.title() == machine.title());
+            let i = if own { i.checked_sub(1) } else { Some(*i) };
+            if let Some(&k) = i.and_then(|i| order.get(i)) {
                 *machine = cat[k].clone();
                 *from = Some(k);
             }
         }
+        ("builder", Value::Text(t)) => machine.builder = t.clone(),
+        ("model", Value::Text(t)) => machine.model = t.clone(),
         (k, Value::Number(n)) if k.starts_with("travel-") => {
             if let Ok(i) = k[7..].parse::<usize>() {
                 machine.travel[i.min(2)] = *n;

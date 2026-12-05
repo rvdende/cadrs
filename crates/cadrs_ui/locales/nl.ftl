@@ -3380,6 +3380,16 @@ cam-saved-template = Het sjabloon "{ $name }" is in de bibliotheek opgeslagen
 cam-nowhere-to-export = Geen locatie om naar te exporteren
 cam-exported-tools = { $count } gereedschappen geëxporteerd naar { $path }
 cam-couldnt-write-tool-library = Kan de gereedschapsbibliotheek niet schrijven: { $error }
+cam-machine-builder = Fabrikant
+cam-machine-model = Model
+cam-save-machine = Opslaan in mijn machines
+cam-remove-machine = Verwijderen uit mijn machines
+cam-saved-machine = { $name } opgeslagen in { $path }
+cam-removed-machine = { $name } verwijderd uit uw machines
+cam-couldnt-save-machine = De machine kon niet worden opgeslagen: { $error }
+cam-name-the-machine = Geef de machine eerst een fabrikant en een model
+cam-machine-name-taken = { $name } is een ingebouwde machine: geef de uwe een andere naam
+cam-no-machine-folder = Geen plek om machines te bewaren
 cam-couldnt-read-file = Kan { $path } niet lezen: { $error }
 cam-imported-tools = { $count } nieuwe gereedschappen geïmporteerd
 

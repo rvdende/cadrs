@@ -3380,6 +3380,16 @@ cam-saved-template = Sjabloon "{ $name }" in die biblioteek gestoor
 cam-nowhere-to-export = Nêrens om na uit te voer nie
 cam-exported-tools = { $count } gereedskapstukke na { $path } uitgevoer
 cam-couldnt-write-tool-library = Kon nie die gereedskapbiblioteek skryf nie: { $error }
+cam-machine-builder = Vervaardiger
+cam-machine-model = Model
+cam-save-machine = Stoor in my masjiene
+cam-remove-machine = Verwyder uit my masjiene
+cam-saved-machine = { $name } gestoor in { $path }
+cam-removed-machine = { $name } uit jou masjiene verwyder
+cam-couldnt-save-machine = Kon nie die masjien stoor nie: { $error }
+cam-name-the-machine = Gee die masjien eers 'n vervaardiger en 'n model
+cam-machine-name-taken = { $name } is 'n ingeboude masjien: gee joune 'n ander naam
+cam-no-machine-folder = Geen plek om masjiene te hou nie
 cam-couldnt-read-file = Kon { $path } nie lees nie: { $error }
 cam-imported-tools = { $count } nuwe gereedskapstukke ingevoer
 

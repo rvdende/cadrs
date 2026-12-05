@@ -86,11 +86,39 @@ up with the Machine Builder.
 
 - **Machine from:** **Catalogue** or **From assembly**.
 - **Machine:** a catalogue machine: mills, CNC routers, lasers, plasma tables or a waterjet,
-  each with its controller.
+  each with its controller, then the machines you saved.
+- **Builder** and **Model:** the machine's name.
 - Travel and rates: **X travel**, **Y travel**, **Z travel**, **Rapid rate** and **Fastest
   feed**.
 - **Post settings:** the program's output unit, sequence numbers, arcs, decimal places,
   retracts and comments.
+
+**Save to my machines** keeps the machine as it is set here, under its builder and model, and
+lists it under **Machine** in every document from then on; saving one of the same name again
+replaces it, and **Remove from my machines** takes it off the list. Jobs keep the machine they
+were given either way. Each saved machine is a file, `<name>.machine.json`, in the `machines`
+folder beside your documents (Linux: `~/.local/share/cadrs/machines`; `CADRS_USER_MACHINES`
+names another folder): copy a file there to use someone else's machine, or write one by hand.
+A file says only what is the machine's own, the rest is as its controller usually has it:
+
+```json
+{
+  "format": "cadrs-cam-machine",
+  "builder": "Haas",
+  "model": "TM-1P",
+  "kind": "Mill",
+  "dialect": "Haas",
+  "travel": [762, 305, 406],
+  "rapid_rate": 5080,
+  "max_feed": 5080,
+  "max_spindle": 6000,
+  "tool_changer": true
+}
+```
+
+`kind` is `Mill`, `Router`, `Laser`, `Plasma` or `Waterjet`; `dialect` is `Fanuc`, `Haas`,
+`LinuxCnc`, `Grbl` or `Mach3`; lengths are millimetres and rates millimetres a minute. A file
+saved by the dialog also has the post settings, under `post`.
 
 The catalogue has generic machines with Fanuc, Haas-style, LinuxCNC, GRBL and Mach3/Mach4
 controllers. **Group by machine type** sorts the list by kind instead of by name. Mills and

@@ -3380,6 +3380,16 @@ cam-saved-template = テンプレート「{ $name }」をライブラリに保�
 cam-nowhere-to-export = エクスポート先がありません
 cam-exported-tools = { $count } 個の工具を{ $path }にエクスポートしました
 cam-couldnt-write-tool-library = 工具ライブラリを書き込めませんでした：{ $error }
+cam-machine-builder = メーカー
+cam-machine-model = モデル
+cam-save-machine = マイマシンに保存
+cam-remove-machine = マイマシンから削除
+cam-saved-machine = { $name } を { $path } に保存しました
+cam-removed-machine = { $name } をマイマシンから削除しました
+cam-couldnt-save-machine = マシンを保存できませんでした: { $error }
+cam-name-the-machine = 先にマシンのメーカーとモデルを入力してください
+cam-machine-name-taken = { $name } は組み込みのマシンです。別の名前を付けてください
+cam-no-machine-folder = マシンを保存する場所がありません
 cam-couldnt-read-file = { $path }を読み込めませんでした：{ $error }
 cam-imported-tools = { $count } 個の新しい工具をインポートしました
 

@@ -3380,6 +3380,16 @@ cam-saved-template = 라이브러리에 템플릿을 저장했습니다: "{ $nam
 cam-nowhere-to-export = 내보낼 위치가 없습니다
 cam-exported-tools = 공구 { $count }개를 { $path }에 내보냈습니다
 cam-couldnt-write-tool-library = 공구 라이브러리를 쓸 수 없습니다: { $error }
+cam-machine-builder = 제조사
+cam-machine-model = 모델
+cam-save-machine = 내 기계에 저장
+cam-remove-machine = 내 기계에서 제거
+cam-saved-machine = { $name }을(를) { $path }에 저장했습니다
+cam-removed-machine = { $name }을(를) 내 기계에서 제거했습니다
+cam-couldnt-save-machine = 기계를 저장할 수 없습니다: { $error }
+cam-name-the-machine = 먼저 기계의 제조사와 모델을 입력하세요
+cam-machine-name-taken = { $name }은(는) 기본 제공 기계입니다. 다른 이름을 지정하세요
+cam-no-machine-folder = 기계를 보관할 위치가 없습니다
 cam-couldnt-read-file = { $path }을(를) 읽을 수 없습니다: { $error }
 cam-imported-tools = 새 공구 { $count }개를 가져왔습니다
 
