@@ -764,6 +764,8 @@ impl PartStudio<'_> {
             entities,
             tangent_propagation: Self::flag(f, "tangentPropagation"),
             flip: Self::flag(f, "oppositeDirection"),
+            // Onshape's chamfers cut a corner flat.
+            corners: cadrs_core::applied::ChamferCornerStyle::Flattened,
             ..ChamferFeature::default()
         };
         match Self::text(f, "chamferType").as_str() {

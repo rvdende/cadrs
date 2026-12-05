@@ -6,8 +6,8 @@
 use std::f64::consts::PI;
 
 use cadrs_core::applied::{
-    ChamferFeature, ChamferType, EdgeOrFace, FilletControl, FilletFeature, FilletMeasurement,
-    FilletType, HoleFeature, HolePoint, ShellFeature,
+    ChamferCornerStyle, ChamferFeature, ChamferType, EdgeOrFace, FilletControl, FilletFeature,
+    FilletMeasurement, FilletType, HoleFeature, HolePoint, ShellFeature,
 };
 use cadrs_core::commands::{
     AddExtrude, AddFeature, AddSketch, CreateFolder, EditSketch, MoveFeatures, RenameFeature,
@@ -392,6 +392,40 @@ fn chamfer_two_by_45_removes_two_per_mm() {
         },
     ));
     close(d.volume(), 6000.0 - 2.0 * 2.0 / 2.0 * 30.0, 1e-6);
+}
+
+#[test]
+fn chamfer_corner_pointed_or_flattened() {
+    // Three 2 mm chamfers meeting at a block's corner: flattened takes the tetrahedron between
+    // their point and the plane through where their lines meet on each face, 2³/12 mm³.
+    let volume = |corners| {
+        let mut d = Doc::new();
+        d.block(0.0, 0.0, 10.0, 20.0, 30.0);
+        let part = d.parts()[0].clone();
+        let entities = [[5.0, 20.0, 30.0], [10.0, 10.0, 30.0], [10.0, 20.0, 15.0]]
+            .map(|at| EdgeOrFace::Edge(edge_at(&part, at)))
+            .to_vec();
+        d.add(AddFeature::chamfer(
+            d.el,
+            FeatureId::new(),
+            ChamferFeature {
+                entities,
+                distance: 2.0,
+                distance_expr: "2 mm".into(),
+                corners,
+                ..ChamferFeature::default()
+            },
+        ));
+        d.volume()
+    };
+    let pointed = volume(ChamferCornerStyle::Pointed);
+    let flattened = volume(ChamferCornerStyle::Flattened);
+    close(pointed - flattened, 8.0 / 12.0, 1e-9);
+    // A file saved before the option has pointed corners.
+    assert_eq!(
+        ChamferFeature::default().corners,
+        ChamferCornerStyle::Pointed
+    );
 }
 
 #[test]

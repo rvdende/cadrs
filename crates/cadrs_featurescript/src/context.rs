@@ -1878,10 +1878,14 @@ fn geometry(cx: &mut Context, name: &str, args: &[Value]) -> R<Value> {
                         return Err("only EQUAL_OFFSETS chamfers are written yet".into());
                     }
                     let d = length(field(def, "width")?)? * MM;
-                    kernel(
-                        cx.kernel
-                            .chamfer(body, &edges, ChamferSpec::EqualDistance(d)),
-                    )?
+                    {
+                        // Onshape's chamfers cut a corner flat.
+                        let opts = cadrs_kernel::ChamferOpts {
+                            corners: cadrs_kernel::ChamferCorners::Flat,
+                            ..cadrs_kernel::ChamferOpts::new(ChamferSpec::EqualDistance(d))
+                        };
+                        kernel(cx.kernel.chamfer_with(body, &edges, &opts))?
+                    }
                 };
                 cx.replace(slot, out.bodies.first().copied(), false);
             }

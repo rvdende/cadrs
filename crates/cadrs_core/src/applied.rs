@@ -466,6 +466,28 @@ impl ChamferMeasurement {
     }
 }
 
+/// How a chamfer closes a corner where three or more of its edges meet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ChamferCornerStyle {
+    /// The chamfers run on until they meet in a point.
+    #[default]
+    Pointed,
+    /// The corner cut flat, a triangle where three chamfers meet (as Onshape's).
+    Flattened,
+}
+
+impl ChamferCornerStyle {
+    pub const ALL: [ChamferCornerStyle; 2] =
+        [ChamferCornerStyle::Pointed, ChamferCornerStyle::Flattened];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ChamferCornerStyle::Pointed => "Pointed",
+            ChamferCornerStyle::Flattened => "Flattened",
+        }
+    }
+}
+
 /// The chamfer type (PS14.8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum ChamferType {
@@ -516,6 +538,9 @@ pub struct ChamferFeature {
     pub overrides: Vec<EdgeRef>,
     #[serde(default = "yes")]
     pub tangent_propagation: bool,
+    /// The corners where three or more of the chamfer's edges meet.
+    #[serde(default)]
+    pub corners: ChamferCornerStyle,
 }
 
 impl Default for ChamferFeature {
@@ -533,6 +558,7 @@ impl Default for ChamferFeature {
             flip: false,
             overrides: Vec::new(),
             tangent_propagation: true,
+            corners: ChamferCornerStyle::Pointed,
         }
     }
 }

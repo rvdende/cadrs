@@ -1,6 +1,5 @@
 # The cases that don't match Onshape's answer yet, and how (`CADEVOLVE_WHY=1` prints it all).
 16_dome_hemisphere  topology: faces 3 (Onshape: 2); edges 3 (Onshape: 1); vertices 2 (Onshape: 0)
-19_chamfered_box  shape: vol 2817.750000 (Onshape: 2815.500000); area 1138.562013 (Onshape: 1135.058587)
 20_sphere_cap  topology: vertices 0 (Onshape: 4)
 191_sphere_cap_with_hole_and_chamfer  topology: edges 7 (Onshape: 5)
 255_hex_prism_with_alternating_hole_pattern  error: opBoolean: operation failed: the boolean's result is invalid: its faces cross

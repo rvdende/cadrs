@@ -34,7 +34,8 @@
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 use cadrs_core::applied::{
-    ChamferMeasurement, ChamferType, EdgeOrFace, FilletControl, FilletMeasurement, FilletType,
+    ChamferCornerStyle, ChamferMeasurement, ChamferType, EdgeOrFace, FilletControl,
+    FilletMeasurement, FilletType,
 };
 use cadrs_core::hole::{
     Fit, HoleEnd, HoleSpec, HoleStandard, HoleStart, HoleStyle, HoleType, Length, PemType, TapType,
@@ -106,6 +107,7 @@ pub(crate) enum Role {
     Measurement,
     Control,
     ChamferKind,
+    ChamferCorners,
     HoleType,
     Size,
     Fit,
@@ -756,6 +758,13 @@ pub(crate) fn chamfer_measurement_text(m: ChamferMeasurement) -> String {
     })
 }
 
+pub(crate) fn chamfer_corners_text(c: ChamferCornerStyle) -> String {
+    tr(match c {
+        ChamferCornerStyle::Pointed => "model-chamfer-pointed",
+        ChamferCornerStyle::Flattened => "model-chamfer-flattened",
+    })
+}
+
 pub(crate) fn chamfer_type_text(c: ChamferType) -> String {
     tr(match c {
         ChamferType::EqualDistance => "model-chamfer-equal-distance",
@@ -1219,6 +1228,16 @@ fn card(
                             Role::ChamferKind,
                             &opts(&ChamferType::ALL, chamfer_type_text, |_| true),
                             index_of(&ChamferType::ALL, &x.kind),
+                            None,
+                        );
+                        select_row(
+                            b,
+                            t,
+                            "chamfer-corners",
+                            &tr("model-chamfer-corners"),
+                            Role::ChamferCorners,
+                            &opts(&ChamferCornerStyle::ALL, chamfer_corners_text, |_| true),
+                            index_of(&ChamferCornerStyle::ALL, &x.corners),
                             None,
                         );
                         let flip = (x.kind != ChamferType::EqualDistance).then_some(x.flip);
@@ -1964,6 +1983,9 @@ pub(crate) fn sync_applied_dialog(
                 index_of(&ChamferMeasurement::ALL, &x.measurement)
             }
             (FeatureKind::Chamfer(x), Role::ChamferKind) => index_of(&ChamferType::ALL, &x.kind),
+            (FeatureKind::Chamfer(x), Role::ChamferCorners) => {
+                index_of(&ChamferCornerStyle::ALL, &x.corners)
+            }
             (FeatureKind::Hole(x), Role::HoleType) => index_of(&HoleType::ALL, &x.spec.hole_type),
             (FeatureKind::Hole(x), Role::Size) => {
                 let sizes = HoleSpec::sizes(x.spec.standard, x.spec.hole_type);
@@ -2231,6 +2253,7 @@ fn on_select(ev: On<SelectChange>, q: Query<&Role>, mut commands: Commands) {
         Role::Measurement => "Measurement",
         Role::Control => "Control",
         Role::ChamferKind => "Chamfer type",
+        Role::ChamferCorners => "Corner style",
         Role::HoleType => "Hole type",
         Role::Size => "Size",
         Role::Fit => "Fastener fit",
@@ -2302,6 +2325,9 @@ fn on_select(ev: On<SelectChange>, q: Query<&Role>, mut commands: Commands) {
             x.measurement = ChamferMeasurement::ALL[i.min(1)]
         }
         (FeatureKind::Chamfer(x), Role::ChamferKind) => x.kind = ChamferType::ALL[i.min(2)],
+        (FeatureKind::Chamfer(x), Role::ChamferCorners) => {
+            x.corners = ChamferCornerStyle::ALL[i.min(1)]
+        }
         (FeatureKind::Hole(h), r) => {
             let s = &mut h.spec;
             match r {
