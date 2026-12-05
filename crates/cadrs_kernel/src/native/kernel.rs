@@ -843,16 +843,18 @@ impl NativeKernel {
         self.set_colors(r.bodies[0], colors);
     }
 
-    /// [`Self::carry_colors`] for an operation's outcome.
-    /// By Parasolid's rules, a blend's result without the faces narrower than a point is wide
-    /// (the flat strip between two rounds that all but meet): their long edges are one edge.
+    /// By Parasolid's rules, a blend's result with its rounds that lie on one surface one face
+    /// (a wall rounded top and bottom by half its height), and without the faces narrower than
+    /// a point is wide (the flat strip between two rounds that all but meet), the rounds either
+    /// side of one made one round.
     fn without_slivers(&mut self, r: Result<OpResult>) -> Result<OpResult> {
         let mut o = r?;
         if !super::tol::rules().parasolid() {
             return Ok(o);
         }
         for id in &mut o.bodies {
-            let mut b = (**self.get(*id)?).clone();
+            let whole = (**self.get(*id)?).clone();
+            let mut b = whole.clone();
             let faces = b.faces.len();
             // (Again while any goes: two strips at one round go one at a time.)
             let mut keep: Vec<usize> = (0..faces).collect();
@@ -863,57 +865,157 @@ impl NativeKernel {
                 }
                 keep = pass.into_iter().map(|f| keep[f]).collect();
             }
-            if keep.len() == faces || !b.check().is_empty() {
+            if keep.len() != faces && !b.check().is_empty() {
                 continue;
             }
-            // The rounds that now meet, a point apart at most, are one round.
-            let whole = b.clone();
+            // Rounds that met across a strip, a point apart at most, lie on one surface.
+            if keep.len() != faces {
+                let by_edge = b.edge_faces();
+                for fs in by_edge.iter() {
+                    let &[f, g] = fs else { continue };
+                    let surf = b.faces[f].surf.clone();
+                    if f == g
+                        || surf == b.faces[g].surf
+                        || !matches!(surf, Surface::Cylinder { .. })
+                        || std::mem::discriminant(&surf) != std::mem::discriminant(&b.faces[g].surf)
+                    {
+                        continue;
+                    }
+                    let edges = b.edges.clone();
+                    let mut pts: Vec<P3> = Vec::new();
+                    for c in b.faces[g].loops.iter().flatten() {
+                        let e = &edges[c.edge];
+                        pts.extend(
+                            (0..=8).map(|k| e.point(e.t[0] + (e.t[1] - e.t[0]) * k as f64 / 8.0)),
+                        );
+                    }
+                    if pts.iter().any(|p| surf.distance(p) > super::tol::point()) {
+                        continue;
+                    }
+                    let mid = pts.iter().fold(V3::zeros(), |a, p| a + p.coords) / pts.len() as f64;
+                    let near = surf.project(&P3::from(mid), None);
+                    for co in b.faces[g].loops.iter_mut().flatten() {
+                        let e = &edges[co.edge];
+                        co.pc = super::pcurve::pcurve(
+                            &surf,
+                            &e.curve,
+                            e.t[0],
+                            e.t[1],
+                            Some(P2::new(near.0, near.1)),
+                        );
+                    }
+                    b.faces[g].surf = surf;
+                    super::build::fix_senses(&mut b, [g]);
+                }
+            }
+            // The blend's own faces on one surface are one face.
+            let made: std::collections::HashSet<usize> = o
+                .history
+                .generated
+                .iter()
+                .filter_map(|(f, _)| keep.iter().position(|&k| k as u64 == f.0))
+                .collect();
+            // Two of them on one sphere, each with its own poles: both onto that sphere turned
+            // so its poles and seam lie off them (a face can't run over a pole).
             let by_edge = b.edge_faces();
-            let mut moved: Vec<Surface> = Vec::new();
             for fs in by_edge.iter() {
                 let &[f, g] = fs else { continue };
-                let surf = b.faces[f].surf.clone();
+                let (Surface::Sphere { f: ff, r }, Surface::Sphere { f: gf, r: gr }) =
+                    (b.faces[f].surf.clone(), b.faces[g].surf.clone())
+                else {
+                    continue;
+                };
+                let point = super::tol::point();
                 if f == g
-                    || surf == b.faces[g].surf
-                    || !matches!(surf, Surface::Cylinder { .. })
-                    || std::mem::discriminant(&surf) != std::mem::discriminant(&b.faces[g].surf)
+                    || !made.contains(&f)
+                    || !made.contains(&g)
+                    || b.faces[f].surf == b.faces[g].surf
+                    || (ff.o - gf.o).norm() > point
+                    || (r - gr).abs() > point
                 {
                     continue;
                 }
                 let edges = b.edges.clone();
-                let mut pts: Vec<P3> = Vec::new();
-                for c in b.faces[g].loops.iter().flatten() {
+                let mut ways: Vec<V3> = Vec::new();
+                for c in [f, g]
+                    .iter()
+                    .flat_map(|&i| b.faces[i].loops.iter().flatten())
+                {
                     let e = &edges[c.edge];
-                    pts.extend(
-                        (0..=8).map(|k| e.point(e.t[0] + (e.t[1] - e.t[0]) * k as f64 / 8.0)),
-                    );
+                    if e.degenerate {
+                        continue;
+                    }
+                    ways.extend((0..=8).filter_map(|k| {
+                        let p = e.point(e.t[0] + (e.t[1] - e.t[0]) * k as f64 / 8.0);
+                        (p - ff.o).try_normalize(point)
+                    }));
                 }
-                if pts.iter().any(|p| surf.distance(p) > super::tol::point()) {
+                let Some(mid) = ways
+                    .iter()
+                    .fold(V3::zeros(), |a, w| a + w)
+                    .try_normalize(1e-9)
+                else {
+                    continue;
+                };
+                // The axis square to the faces' middle that stays farthest from them.
+                let across = Frame::from_z(ff.o, mid);
+                let clear = |axis: &V3| {
+                    ways.iter()
+                        .map(|w| 1.0 - w.dot(axis).abs())
+                        .fold(f64::INFINITY, f64::min)
+                };
+                let axis = (0..18)
+                    .map(|k| {
+                        let a = std::f64::consts::PI * k as f64 / 18.0;
+                        across.x * a.cos() + across.y * a.sin()
+                    })
+                    .max_by(|a, c| clear(a).total_cmp(&clear(c)));
+                let Some(axis) = axis.filter(|a| clear(a) > 1e-3) else {
+                    continue;
+                };
+                // (And the faces clear of the seam, which runs opposite their middle.)
+                if ways.iter().any(|w| {
+                    let flat = w - axis * w.dot(&axis);
+                    flat.norm() > 1e-9 && flat.normalize().dot(&mid) < -0.999
+                }) {
                     continue;
                 }
-                let mid = pts.iter().fold(V3::zeros(), |a, p| a + p.coords) / pts.len() as f64;
-                let near = surf.project(&P3::from(mid), None);
-                for co in b.faces[g].loops.iter_mut().flatten() {
-                    let e = &edges[co.edge];
-                    co.pc = super::pcurve::pcurve(
-                        &surf,
-                        &e.curve,
-                        e.t[0],
-                        e.t[1],
-                        Some(P2::new(near.0, near.1)),
-                    );
+                let surf = Surface::Sphere {
+                    f: Frame {
+                        o: ff.o,
+                        x: -mid,
+                        y: axis.cross(&-mid),
+                        z: axis,
+                    },
+                    r,
+                };
+                let at = surf.project(&(ff.o + mid * r), None);
+                for i in [f, g] {
+                    let mut loops = std::mem::take(&mut b.faces[i].loops);
+                    for l in &mut loops {
+                        l.retain(|c| !edges[c.edge].degenerate);
+                        for co in l.iter_mut() {
+                            let e = &edges[co.edge];
+                            co.pc = super::pcurve::pcurve(
+                                &surf,
+                                &e.curve,
+                                e.t[0],
+                                e.t[1],
+                                Some(P2::new(at.0, at.1)),
+                            );
+                        }
+                    }
+                    b.faces[i].loops = loops;
+                    b.faces[i].surf = surf.clone();
+                    super::build::fix_senses(&mut b, [i]);
                 }
-                b.faces[g].surf = surf.clone();
-                super::build::fix_senses(&mut b, [g]);
-                moved.push(surf);
             }
-            if !moved.is_empty() {
-                let surfaces: Vec<Surface> = b.faces.iter().map(|f| f.surf.clone()).collect();
-                let from: Vec<Vec<(usize, usize)>> =
-                    (0..b.faces.len()).map(|i| vec![(0, i)]).collect();
-                let from = super::unify::unify_faces(&mut b, from, &|f, g| {
-                    surfaces[f] == surfaces[g] && moved.contains(&surfaces[f])
-                });
+            let before = b.clone();
+            let from: Vec<Vec<(usize, usize)>> = (0..b.faces.len()).map(|i| vec![(0, i)]).collect();
+            let from = super::unify::unify_faces(&mut b, from, &|f, g| {
+                made.contains(&f) && made.contains(&g)
+            });
+            if from.len() != before.faces.len() {
                 super::unify::merge_edges(&mut b);
                 b.shells.clear();
                 b.solids.clear();
@@ -921,10 +1023,13 @@ impl NativeKernel {
                     || b.solids.len() != whole.solids.len()
                     || !b.check().is_empty()
                 {
-                    b = whole;
+                    b = before;
                 } else {
                     keep = from.iter().map(|srcs| keep[srcs[0].1]).collect();
                 }
+            }
+            if keep.len() == faces {
+                continue;
             }
             // (The faces kept, renumbered; a face dropped was made by the blend or cut by it.)
             let to: HashMap<u64, u64> = keep
@@ -977,6 +1082,7 @@ impl NativeKernel {
         Ok(o)
     }
 
+    /// [`Self::carry_colors`] for an operation's outcome.
     fn colored(&mut self, r: Result<OpResult>) -> Result<OpResult> {
         if let Ok(o) = &r {
             self.carry_colors(o);

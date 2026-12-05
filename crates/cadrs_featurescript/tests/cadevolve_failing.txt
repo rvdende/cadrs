@@ -7,7 +7,6 @@
 3157_panel_torus_segment_rein_with_fenestrated_waves  error: opBoolean: operation failed: the boolean's result is invalid: edge 130 is used by 3 faces (a sheet must be man
 3591_dome_shell_with_integrated_branching_boss_mesh_and_snaps  error: opBoolean: operation failed: the boolean left an open shell
 3606_cylinder_with_wave_ripple_surface_and_spoke_web_and_countersunk_mounts  error: opFillet: operation failed: the boolean left an open shell (after the local fillet: a fillet's rail doesn't sp
-3613_dome_hemisphere_with_mushroom_connector_web_and_framed_cutouts  topology: faces 963 (Onshape: 579); edges 2162 (Onshape: 1394); vertices 1248 (Onshape: 864)
 3648_dome_hemisphere_with_elliptical_fenestration_and_embossed_trace  error: opBoolean: operation failed: the boolean left an open shell
 3829_annular_ring_embossed_gear_teeth_and_mounts  error: opBoolean: operation failed: the boolean left an open shell
 3999_dome_with_embossed_contours_and_cutouts_and_snap_features  shape: vol 3147.720086 (Onshape: 3147.742218); area 3087.570079 (Onshape: 3086.073116); solids 7 (Onshape: 1) | first at step 493 "union": vol Some(3147.345086253811) solids Some(2.0) (Onshape: 3147.3487632146007 1)

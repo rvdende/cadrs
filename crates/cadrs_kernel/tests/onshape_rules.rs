@@ -164,3 +164,50 @@ fn rounds_that_all_but_meet_are_one_round() {
     let v = k.mass_properties(round).unwrap().volume;
     assert!((v - want).abs() < 1e-3, "{v} vs {want}");
 }
+
+/// CADEvolve 3613: a slab's every edge rounded by half its height. The rounds along the top
+/// and the bottom of a wall lie on one cylinder, those at a corner on one sphere: Parasolid
+/// has each as one face, four half cylinders and four quarter spheres between two flats.
+#[test]
+fn rounds_on_one_surface_are_one_face() {
+    let mut k = NativeKernel::new();
+    k.set_rules(KernelRules::Onshape).unwrap();
+    let slab = k
+        .primitive(&Primitive::Box {
+            min: Point3::new(0.0, 0.0, 0.0),
+            max: Point3::new(1.4, 1.9, 0.1),
+        })
+        .unwrap()
+        .bodies[0];
+    // (As it lies and turned out of the axes: a corner's sphere takes its poles from them.)
+    let turn = nalgebra::Isometry3::new(
+        Vector3::new(3.0, -2.0, 5.0),
+        Vector3::new(1.0, 1.0, 0.3).normalize() * 0.7,
+    );
+    let turned = k.transform(slab, &turn).unwrap().bodies[0];
+    for body in [slab, turned] {
+        let all: Vec<EdgeId> = k.edges(body).unwrap().iter().map(|e| e.id).collect();
+        let round = k.fillet(body, &all, 0.05).unwrap().bodies[0];
+        let kinds: Vec<_> = k
+            .faces(round)
+            .unwrap()
+            .iter()
+            .map(|f| (f.kind, f.area))
+            .collect();
+        assert_eq!(kinds.len(), 10, "{kinds:?}");
+    }
+    // A frame: its window's corners round into quarter tori, 18 faces in all.
+    let window = k
+        .primitive(&Primitive::Box {
+            min: Point3::new(0.2, 0.2, 0.0),
+            max: Point3::new(1.2, 1.7, 0.100001),
+        })
+        .unwrap()
+        .bodies[0];
+    let frame = k.boolean(BoolOp::Subtract, slab, &[window]).unwrap().bodies[0];
+    let all: Vec<EdgeId> = k.edges(frame).unwrap().iter().map(|e| e.id).collect();
+    let round = k.fillet(frame, &all, 0.05).unwrap().bodies[0];
+    assert_eq!(k.faces(round).unwrap().len(), 18);
+    let v = k.mass_properties(round).unwrap().volume;
+    assert!((v - 0.103737309).abs() < 1e-8, "{v}");
+}
