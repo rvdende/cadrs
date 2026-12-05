@@ -280,7 +280,9 @@ fn sample(c: &Curve2, n: usize) -> Vec<Point2<f64>> {
             *start,
             *sweep,
         ),
-        _ => Vec::new(),
+        other => (0..=n)
+            .map(|i| other.point_at(i as f64 / n as f64))
+            .collect(),
     }
 }
 
@@ -288,6 +290,7 @@ fn closed_alone(c: &Curve2) -> bool {
     match c {
         Curve2::Circle { .. } => true,
         Curve2::EllipseArc { sweep, .. } => (sweep.abs() - std::f64::consts::TAU).abs() < 1e-12,
+        Curve2::Spline { .. } => (c.start() - c.end()).norm() < 1e-9,
         _ => false,
     }
 }
@@ -354,6 +357,24 @@ fn reversed(c: &Curve2) -> Curve2 {
             sweep: -sweep,
             source,
         },
+        Curve2::Spline {
+            degree,
+            knots,
+            mut poles,
+            mut weights,
+            source,
+        } => {
+            let ends = knots.first().copied().unwrap_or(0.0) + knots.last().copied().unwrap_or(0.0);
+            poles.reverse();
+            weights.reverse();
+            Curve2::Spline {
+                degree,
+                knots: knots.iter().rev().map(|k| ends - k).collect(),
+                poles,
+                weights,
+                source,
+            }
+        }
         other => other,
     }
 }
@@ -365,6 +386,8 @@ fn loops_of(curves: &[Curve2]) -> R<Vec<SketchLoop>> {
     let mut out = Vec::new();
     while let Some(first) = left.pop() {
         let mut chain = vec![first];
+        // (A chain that doesn't close bounds no region: a sweep's path, a construction line.)
+        let mut open = false;
         if !closed_alone(&chain[0]) {
             loop {
                 let pts = sample(&chain[0], 1);
@@ -378,7 +401,8 @@ fn loops_of(curves: &[Curve2]) -> R<Vec<SketchLoop>> {
                     (p[0] - end).norm() < JOIN || (p[p.len() - 1] - end).norm() < JOIN
                 });
                 let Some(i) = next else {
-                    return Err("a sketch curve that closes no loop".into());
+                    open = true;
+                    break;
                 };
                 let c = left.remove(i);
                 let p = sample(&c, 1);
@@ -388,6 +412,9 @@ fn loops_of(curves: &[Curve2]) -> R<Vec<SketchLoop>> {
                     reversed(&c)
                 });
             }
+        }
+        if open {
+            continue;
         }
         let mut poly: Vec<Point2<f64>> = Vec::new();
         for c in &chain {
@@ -416,6 +443,18 @@ impl Context {
             sketches: Vec::new(),
             caps: Vec::new(),
             attributes: HashMap::new(),
+        }
+    }
+
+    /// The body with its faces on one surface merged, as Parasolid leaves a result (two halves
+    /// of a disc are one face); the body as it is where they don't merge.
+    fn merged(&mut self, body: BodyId) -> BodyId {
+        match self.kernel.simplify(body) {
+            Ok(r) if r.bodies.len() == 1 => {
+                self.kernel.release(body);
+                r.bodies[0]
+            }
+            _ => body,
         }
     }
 
@@ -684,6 +723,10 @@ impl Context {
                 .sketches
                 .get(*s as usize)
                 .is_some_and(|sk| (*r as usize) < sk.regions.len()),
+            Entity::Curve(s, c) => self
+                .sketches
+                .get(*s as usize)
+                .is_some_and(|sk| (*c as usize) < sk.curves.len()),
             other => other
                 .body()
                 .and_then(|b| self.slots.get(b as usize))
@@ -738,6 +781,15 @@ impl Context {
                         if sk.id.starts_with(id) {
                             out.extend(
                                 (0..sk.regions.len()).map(|r| Entity::Region(s as u32, r as u32)),
+                            );
+                        }
+                    }
+                }
+                if ty.is_none_or(|t| t == EntityType::Edge) {
+                    for (s, sk) in self.sketches.iter().enumerate() {
+                        if sk.id.starts_with(id) {
+                            out.extend(
+                                (0..sk.curves.len()).map(|c| Entity::Curve(s as u32, c as u32)),
                             );
                         }
                     }
@@ -949,6 +1001,46 @@ impl Context {
             .collect()
     }
 
+    /// Points along a sketch's curve in space.
+    fn curve_points(&self, s: u32, c: u32) -> Vec<Point3<f64>> {
+        let sk = &self.sketches[s as usize];
+        sample(&sk.curves[c as usize], 256)
+            .into_iter()
+            .map(|p| sk.plane.to_model(p))
+            .collect()
+    }
+
+    /// What a sweep runs along: a sketch's curves, a wire's edges.
+    fn path(&mut self, q: &Value) -> R<Vec<cadrs_kernel::PathCurve>> {
+        let mut out = Vec::new();
+        for e in self.evaluate(&*query_of(q)?)? {
+            out.push(match e {
+                Entity::Curve(s, c) => cadrs_kernel::PathCurve::Sketch {
+                    plane: self.sketches[s as usize].plane,
+                    curve: self.sketches[s as usize].curves[c as usize].clone(),
+                },
+                Entity::Edge(b, i) => cadrs_kernel::PathCurve::Edge {
+                    body: self.body(b)?,
+                    edge: EdgeId(i as _),
+                },
+                Entity::Body(b) => {
+                    for ed in self.edges(b)?.iter() {
+                        out.push(cadrs_kernel::PathCurve::Edge {
+                            body: self.body(b)?,
+                            edge: ed.id,
+                        });
+                    }
+                    continue;
+                }
+                _ => return Err("a path that is no edge".into()),
+            });
+        }
+        if out.is_empty() {
+            return Err("no path".into());
+        }
+        Ok(out)
+    }
+
     /// The profile of sketch regions that share a sketch.
     fn profile(&self, regions: &[Entity]) -> R<Profile> {
         let mut sketch = None;
@@ -1038,6 +1130,14 @@ impl Context {
                 let n = pts.len().max(1) as f64;
                 let c = pts.iter().fold(Vector3::zeros(), |a, p| a + p.coords) / n;
                 (0.0, Point3::from(c))
+            }
+            Entity::Curve(s, c) => {
+                let pts = self.curve_points(s, c);
+                let length: f64 = pts.windows(2).map(|w| (w[1] - w[0]).norm()).sum();
+                let mid = pts.windows(2).fold(Vector3::zeros(), |a, w| {
+                    a + (w[0].coords + w[1].coords) * 0.5 * (w[1] - w[0]).norm()
+                });
+                (length, Point3::from(mid / length.max(1e-300)))
             }
         })
     }
@@ -1237,8 +1337,10 @@ fn geometry(cx: &mut Context, name: &str, args: &[Value]) -> R<Value> {
         "evLength" => {
             let mut total = 0.0;
             for e in cx.evaluate(&*query_of(field(definition(args, 1)?, "entities")?)?)? {
-                if let Entity::Edge(b, i) = e {
-                    total += cx.edge(b, i)?.length;
+                match e {
+                    Entity::Edge(b, i) => total += cx.edge(b, i)?.length,
+                    Entity::Curve(..) => total += cx.measure(e)?.0,
+                    _ => {}
                 }
             }
             Value::Qty(total / MM, Dim::LENGTH)
@@ -1278,6 +1380,11 @@ fn geometry(cx: &mut Context, name: &str, args: &[Value]) -> R<Value> {
                     Entity::Vertex(..) => grow(&cx.measure(e)?.1),
                     Entity::Region(s, r) => {
                         for p in cx.region_points(s, r) {
+                            grow(&p);
+                        }
+                    }
+                    Entity::Curve(s, c) => {
+                        for p in cx.curve_points(s, c) {
                             grow(&p);
                         }
                     }
@@ -1866,6 +1973,7 @@ fn geometry(cx: &mut Context, name: &str, args: &[Value]) -> R<Value> {
             };
             let sweep = angle(field(def, "angleForward")?)?;
             for b in kernel(cx.kernel.revolve(&profile, axis, sweep))?.bodies {
+                let b = cx.merged(b);
                 cx.add(b, &id);
             }
             Value::Undefined
@@ -1985,8 +2093,135 @@ fn geometry(cx: &mut Context, name: &str, args: &[Value]) -> R<Value> {
             }
             Value::Undefined
         }
-        "skFitSpline" | "opLoft" | "opSweep" | "opPolyline" => {
-            return Err("is not written yet".into());
+        "skFitSpline" => {
+            let Value::Sketch(s) = arg(0)? else {
+                return Err("needs a sketch".into());
+            };
+            let def = definition(args, 2)?;
+            let p2 = |v: &Value| -> R<nalgebra::Vector3<f64>> {
+                let (v, _) = stdlib::vector_of(v)?;
+                match v[..] {
+                    [x, y] => Ok(Vector3::new(x * MM, y * MM, 0.0)),
+                    _ => Err("a spline point that isn't 2D".into()),
+                }
+            };
+            let mut pts: Vec<Point3<f64>> = Vec::new();
+            for p in items(field(def, "points")?)? {
+                pts.push(Point3::from(p2(p)?));
+            }
+            let closed = def.get("closed") == Some(&Value::Bool(true))
+                || (pts.len() > 2 && (pts[0] - pts[pts.len() - 1]).norm() < 1e-9);
+            if closed && (pts[0] - pts[pts.len() - 1]).norm() < 1e-9 {
+                pts.pop();
+            }
+            if pts.len() < 2 {
+                return Err("a spline through fewer than two points".into());
+            }
+            // Through the points at their chord lengths, a cubic where there are enough.
+            let mut params = vec![0.0];
+            for w in pts.windows(2) {
+                params.push(params[params.len() - 1] + (w[1] - w[0]).norm());
+            }
+            use cadrs_kernel::native::NurbsCurve;
+            let curve = if closed {
+                params.push(params[params.len() - 1] + (pts[0] - pts[pts.len() - 1]).norm());
+                NurbsCurve::interpolate_periodic(&pts, &params, 3.min(pts.len() - 1))
+                    .ok_or("the closed spline through these points has no solution")?
+            } else {
+                let end = |name: &str| -> R<Option<Vector3<f64>>> {
+                    match def.get(name) {
+                        Some(Value::Undefined) | None => Ok(None),
+                        Some(v) => Ok(Some(p2(v)?)),
+                    }
+                };
+                NurbsCurve::interpolate(
+                    &pts,
+                    &params,
+                    3.min(pts.len() - 1),
+                    end("startDerivative")?,
+                    end("endDerivative")?,
+                )
+            };
+            cx.sketches[*s].curves.push(Curve2::Spline {
+                degree: curve.degree,
+                knots: curve.knots.clone(),
+                poles: curve
+                    .cps
+                    .iter()
+                    .map(|h| Point2::new(h.x / h.w, h.y / h.w))
+                    .collect(),
+                weights: Vec::new(),
+                source: None,
+            });
+            Value::Undefined
+        }
+        "opPolyline" => {
+            let (id, def) = (id_of(arg(1)?)?, definition(args, 2)?);
+            let mut pts = Vec::new();
+            for p in items(field(def, "points")?)? {
+                pts.push(point(p)?);
+            }
+            if pts.len() < 2 {
+                return Err("needs two points or more".into());
+            }
+            let segments: Vec<cadrs_kernel::PathCurve> = pts
+                .windows(2)
+                .map(|w| cadrs_kernel::PathCurve::Bezier3 {
+                    poles: vec![w[0], w[1]],
+                    weights: Vec::new(),
+                })
+                .collect();
+            for b in kernel(cx.kernel.create_wire(&segments))?.bodies {
+                cx.add(b, &id);
+            }
+            Value::Undefined
+        }
+        "opSweep" => {
+            let (id, def) = (id_of(arg(1)?)?, definition(args, 2)?);
+            let regions = cx.evaluate(&*query_of(field(def, "profiles")?)?)?;
+            let profile = cx.profile(&regions)?;
+            let spec = cadrs_kernel::SweepSpec {
+                body: cadrs_kernel::BodyKind::Solid,
+                path: cx.path(field(def, "path")?)?,
+                control: Default::default(),
+                faces: Vec::new(),
+                corners: Default::default(),
+            };
+            for b in kernel(cx.kernel.sweep_with(&profile, &spec))?.bodies {
+                cx.add(b, &id);
+            }
+            Value::Undefined
+        }
+        "opLoft" => {
+            let (id, def) = (id_of(arg(1)?)?, definition(args, 2)?);
+            let mut sections = Vec::new();
+            for q in items(field(def, "profileSubqueries")?)? {
+                let found = cx.evaluate(&*query_of(q)?)?;
+                sections.push(match found[..] {
+                    [Entity::Vertex(..)] => {
+                        cadrs_kernel::LoftSection::Point(cx.measure(found[0])?.1)
+                    }
+                    [Entity::Face(b, f)] => {
+                        cadrs_kernel::LoftSection::Face(cadrs_kernel::FaceInput {
+                            body: cx.body(b)?,
+                            face: FaceId(f as _),
+                            source: sections.len() as u64,
+                        })
+                    }
+                    _ => cadrs_kernel::LoftSection::Profile(cx.profile(&found)?),
+                });
+            }
+            let spec = cadrs_kernel::LoftSpec {
+                body: cadrs_kernel::BodyKind::Solid,
+                sections,
+                start: Default::default(),
+                end: Default::default(),
+                source: 0,
+            };
+            for b in kernel(cx.kernel.loft_with(&spec))?.bodies {
+                cx.add(b, &id);
+            }
+            Value::Undefined
         }
         _ => return Err("is not written yet".into()),
     })

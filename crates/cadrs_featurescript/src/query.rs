@@ -32,6 +32,8 @@ pub enum Entity {
     Vertex(u32, u32),
     /// Region `1` of sketch `0`.
     Region(u32, u32),
+    /// Curve `1` of sketch `0`: an edge of the sketch.
+    Curve(u32, u32),
 }
 
 impl Entity {
@@ -39,7 +41,7 @@ impl Entity {
         match self {
             Entity::Body(_) => EntityType::Body,
             Entity::Face(..) | Entity::Region(..) => EntityType::Face,
-            Entity::Edge(..) => EntityType::Edge,
+            Entity::Edge(..) | Entity::Curve(..) => EntityType::Edge,
             Entity::Vertex(..) => EntityType::Vertex,
         }
     }
@@ -50,7 +52,7 @@ impl Entity {
             Entity::Body(b) | Entity::Face(b, _) | Entity::Edge(b, _) | Entity::Vertex(b, _) => {
                 Some(b)
             }
-            Entity::Region(..) => None,
+            Entity::Region(..) | Entity::Curve(..) => None,
         }
     }
 }

@@ -1,9 +1,7 @@
 # The cases that don't match Onshape's answer yet, and how (`CADEVOLVE_WHY=1` prints it all).
-16_dome_hemisphere  topology: faces 3 (Onshape: 2); edges 3 (Onshape: 1); vertices 2 (Onshape: 0)
 20_sphere_cap  topology: vertices 0 (Onshape: 4)
 191_sphere_cap_with_hole_and_chamfer  topology: edges 7 (Onshape: 5)
 255_hex_prism_with_alternating_hole_pattern  error: opBoolean: operation failed: the boolean's result is invalid: its faces cross
-744_dome_hemisphere_fenestrated  topology: faces 64 (Onshape: 62); edges 142 (Onshape: 136); vertices 36 (Onshape: 32)
 1587_triangular_prism_with_lattice_infill  shape: vol 633.640327 (Onshape: 633.726259); area 1314.192478 (Onshape: 1313.722388) | first at step 327 "union": vol Some(633.6261339984449) solids Some(1.0) (Onshape: 633.6933033550772 1)
 2041_dome_hemisphere_with_embossed_flow_contours  error: opChamfer: operation failed: the boolean left an open shell (after the local chamfer: chamfers meeting at a co
 2204_ring_gear_with_vented_internal_spokes  shape: vol 17039.305923 (Onshape: 18905.411959); area 7876.720324 (Onshape: 9988.136130) | first at step 15 "union": vol Some(16658.295045659885) solids Some(4.0) (Onshape: 16743.11804730681 5)
