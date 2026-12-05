@@ -30,35 +30,28 @@ jobs:
     name: Build the site
     # Only main: a push there, or by hand, run on main.
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    # On the self-hosted runners (ci.yml): GitHub's runner (16 GB) ran out of memory building the
+    # app and was lost about 80 minutes in, so most builds never reached the site.
+    runs-on: [self-hosted, linux, x64]
     timeout-minutes: 120
+    env:
+      # ci.yml's share of github-runners.slice, and its Linux flags without -Zthreads=8, so this
+      # build and a CI job fit side by side.
+      CARGO_BUILD_JOBS: 12
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=mold -Zshare-generics=y
     steps:
       - uses: actions/checkout@v7
 
-      # Release builds of the app outgrew the runner's memory (16 GB) when the kernel grew (the
-      # release's runners were lost mid-build, v0.2.10). With swap they run slower instead.
-      - name: Swap
-        run: |
-          sudo swapoff -a
-          sudo rm -f /mnt/swapfile /swapfile
-          sudo fallocate -l 16G /swapfile
-          sudo chmod 600 /swapfile
-          sudo mkswap /swapfile
-          sudo swapon /swapfile
-          free -h
+      # One build folder for the site, kept from run to run outside the checkout (which
+      # actions/checkout cleans), so cargo rebuilds only what a push touched. The concurrency
+      # group runs one build at a time, so both runners can share it.
+      - name: Build folder
+        run: echo "CARGO_TARGET_DIR=$HOME/ci-target/pages" >> "$GITHUB_ENV"
 
-      # clang and mold link the build scripts (.cargo/config.toml's host settings).
-      - name: System packages
-        env:
-          DEBIAN_FRONTEND: noninteractive
-        run: |
-          sudo rm -f /var/lib/man-db/auto-update
-          sudo -E apt-get update
-          sudo -E apt-get install -y --no-install-recommends clang mold < /dev/null
-
-      # The nightly pinned in rust-toolchain.toml, with its wasm32 target.
+      # The nightly pinned in rust-toolchain.toml, with its wasm32 target. The runners share one
+      # ~/.rustup: one installs a new toolchain while the other waits.
       - name: Rust toolchain
-        run: rustup toolchain install && rustc -V
+        run: flock ~/.rustup/ci-install.lock rustup toolchain install && rustc -V
 
       # wasm-bindgen's command line has to match the crate in Cargo.lock.
       - name: wasm-bindgen version
@@ -68,10 +61,6 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@${{ steps.wasm-bindgen.outputs.version }}
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: pages-web
 
       - name: Build
         # rustc's default LTO (.cargo/config.toml turns it off for local builds; tagged releases

@@ -26,6 +26,8 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
 out="${1:-target/web}"
+# Cargo's build folder: target/, or CARGO_TARGET_DIR (pages.yml keeps one outside the checkout).
+target="${CARGO_TARGET_DIR:-target}"
 mkdir -p "$out"
 # Whole-crate builds, not .cargo/config.toml's incremental ones (smaller and faster code).
 export CARGO_INCREMENTAL=0
@@ -49,7 +51,7 @@ names=(--remove-name-section)
 build() {
     cargo build -r --locked --target wasm32-unknown-unknown -p cadrs --no-default-features -F "$1"
     wasm-bindgen --target web --no-typescript "${names[@]}" --remove-producers-section \
-        --out-name "$2" --out-dir "$out" target/wasm32-unknown-unknown/release/cadrs.wasm
+        --out-name "$2" --out-dir "$out" "$target"/wasm32-unknown-unknown/release/cadrs.wasm
     gzip -9 -f "$out/$2_bg.wasm"
 }
 only="${CADRS_WEB_ONLY:-}"
@@ -67,7 +69,7 @@ tar --format=ustar --owner=0 --group=0 --mtime=@0 --sort=name -czf "$out/bundle.
 if [[ -z "$only" || "$only" == phone ]]; then
     cargo build -r --locked --target wasm32-unknown-unknown -p cadrs_mobile
     wasm-bindgen --target web --no-typescript "${names[@]}" --remove-producers-section \
-        --out-name cadrs_mobile --out-dir "$out" target/wasm32-unknown-unknown/release/cadrs_mobile.wasm
+        --out-name cadrs_mobile --out-dir "$out" "$target"/wasm32-unknown-unknown/release/cadrs_mobile.wasm
     cp tools/web/mobile.html "$out/phone.html"
     cp tools/web/mobile.html "$out/404.html"
 fi
