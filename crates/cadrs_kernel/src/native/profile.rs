@@ -1001,14 +1001,16 @@ fn has_slit(r: &Region2) -> bool {
     loop_has_slit(&r.outer)
 }
 
-/// Whether a loop runs some piece both ways.
+/// Whether a loop runs some piece both ways: within the session's point tolerance, as the two
+/// sides of a slot narrower than [`JOIN`] are two pieces.
 fn loop_has_slit(l: &Loop2) -> bool {
+    let within = tol::point().min(JOIN);
     let pieces: Vec<&Piece> = l.iter().collect();
     pieces.iter().enumerate().any(|(i, a)| {
         pieces[i + 1..].iter().any(|b| {
-            (a.start() - b.end()).norm() < JOIN
-                && (a.end() - b.start()).norm() < JOIN
-                && (a.at(0.5) - b.at(0.5)).norm() < JOIN
+            (a.start() - b.end()).norm() < within
+                && (a.end() - b.start()).norm() < within
+                && (a.at(0.5) - b.at(0.5)).norm() < within
         })
     })
 }
