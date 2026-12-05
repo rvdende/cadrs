@@ -871,7 +871,7 @@ impl NativeKernel {
             let by_edge = b.edge_faces();
             let mut moved: Vec<Surface> = Vec::new();
             for fs in by_edge.iter() {
-                let &[f, g] = &fs[..] else { continue };
+                let &[f, g] = fs else { continue };
                 let surf = b.faces[f].surf.clone();
                 if f == g
                     || surf == b.faces[g].surf
