@@ -5,7 +5,6 @@
 2568_sphere_basic_with_partial_spherical_mesh  error: opFillet: operation failed: the faces at the edge are tangent: nothing to blend (after the local fillet: a fil
 2821_dome_with_filleted_lattice_shell  shape: vol 1387.110996 (Onshape: 1357.621287); area 4004.532912 (Onshape: 3682.350069); solids 2 (Onshape: 1) | first at step 107 "union": vol Some(427.76641685914905) solids Some(1.0) (Onshape: 427.6706418098129 1)
 3157_panel_torus_segment_rein_with_fenestrated_waves  error: opBoolean: operation failed: the boolean's result is invalid: edge 130 is used by 3 faces (a sheet must be man
-3424_triangular_prism_with_circular_hole_array_with_grip_textures  topology: faces 302 (Onshape: 242); edges 535 (Onshape: 387); vertices 255 (Onshape: 141)
 3591_dome_shell_with_integrated_branching_boss_mesh_and_snaps  error: opBoolean: operation failed: the boolean left an open shell
 3606_cylinder_with_wave_ripple_surface_and_spoke_web_and_countersunk_mounts  error: opFillet: operation failed: the boolean left an open shell (after the local fillet: a fillet's rail doesn't sp
 3613_dome_hemisphere_with_mushroom_connector_web_and_framed_cutouts  topology: faces 963 (Onshape: 579); edges 2162 (Onshape: 1394); vertices 1248 (Onshape: 864)

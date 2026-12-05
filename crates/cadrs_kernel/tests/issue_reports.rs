@@ -2129,3 +2129,34 @@ fn a_chamfered_rim_leaves_no_edge_without_faces() {
     let v = k.mass_properties(cut).unwrap().volume;
     assert!((v - 531.1410166167934).abs() < 1e-6, "{v}");
 }
+
+/// CADEvolve 3424: a ball half in a block's side, its poles on the side and its seam in the
+/// half that shows. The half's round face came in two, either side of the seam, each with a
+/// pole edge of its own at either pole.
+#[test]
+fn half_a_ball_through_its_poles_has_one_round_face() {
+    let mut k = DefaultKernel::new();
+    let ball = k
+        .primitive(&Primitive::Sphere {
+            center: Point3::new(3.0, 1.0, 0.5),
+            radius: 0.5,
+            axis: Vector3::z_axis(),
+            seam: Vector3::x_axis(),
+        })
+        .unwrap()
+        .bodies[0];
+    let block = k
+        .primitive(&Primitive::Box {
+            min: Point3::new(-3.0, 0.0, 0.0),
+            max: Point3::new(3.0, 3.0, 2.0),
+        })
+        .unwrap()
+        .bodies[0];
+    let joined = k.boolean(BoolOp::Union, block, &[ball]).unwrap().bodies[0];
+    assert_eq!(k.faces(joined).unwrap().len(), 7);
+    let m = k.mass_properties(joined).unwrap();
+    let half = std::f64::consts::PI / 12.0;
+    assert!((m.volume - (36.0 + half)).abs() < 1e-9, "{}", m.volume);
+    let bump = k.boolean(BoolOp::Subtract, ball, &[block]).unwrap().bodies[0];
+    assert_eq!(k.faces(bump).unwrap().len(), 2);
+}

@@ -1111,13 +1111,28 @@ fn merge_group(b: &mut Body, g: &[usize]) -> Option<Face> {
     if rest.is_empty() {
         return None;
     }
-    // Two pole edges at one vertex (each face had its own) would need joining into one over
-    // both their parameter ranges: left apart.
+    // Two pole edges at one vertex (each face had its own): one, where the edge that ran
+    // between the faces to the pole has gone (its p-curve is laid over both ranges below);
+    // else left apart.
     let mut poles = std::collections::HashSet::new();
-    for c in rest.iter().filter(|c| b.edges[c.edge].degenerate) {
-        if !poles.insert(b.edges[c.edge].v[0]) {
-            return None;
+    let mut twice = Vec::new();
+    for (k, c) in rest.iter().enumerate() {
+        if !b.edges[c.edge].degenerate {
+            continue;
         }
+        let v = b.edges[c.edge].v[0];
+        if !poles.insert(v) {
+            let joined = uses
+                .keys()
+                .any(|&e| internal(e) && !b.edges[e].degenerate && b.edges[e].v.contains(&v));
+            if !joined {
+                return None;
+            }
+            twice.push(k);
+        }
+    }
+    for k in twice.into_iter().rev() {
+        rest.remove(k);
     }
     // Chain into closed loops by vertices.
     let mut used = vec![false; rest.len()];
