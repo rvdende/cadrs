@@ -104,6 +104,8 @@ struct Slot {
     faces: Option<Rc<Vec<FaceInfo>>>,
     edges: Option<Rc<Vec<EdgeInfo>>>,
     vertices: Option<Rc<Vec<VertexInfo>>>,
+    /// The kernel's further edges along each edge that stands for several.
+    chains: HashMap<u32, Vec<EdgeId>>,
 }
 
 struct Sketch {
@@ -480,18 +482,115 @@ impl Context {
         };
         let seams: Vec<EdgeInfo> = edges.iter().filter(|e| seam(e)).cloned().collect();
         edges.retain(|e| !seam(e));
-        vertices.retain_mut(|v| {
-            let all = std::mem::take(&mut v.edges);
-            v.edges = all
-                .iter()
-                .copied()
-                .filter(|id| edges.iter().any(|e| e.id == *id))
-                .collect();
-            match v.edges[..] {
+        let all_edges: Vec<Vec<EdgeId>> = vertices.iter().map(|v| v.edges.clone()).collect();
+        for v in &mut vertices {
+            v.edges.retain(|id| edges.iter().any(|e| e.id == *id));
+        }
+        // Two edges that run on through a vertex along one curve are one edge to Parasolid:
+        // the vertex is only where the kernel's seam crosses.
+        let mut chains: HashMap<u32, Vec<EdgeId>> = HashMap::new();
+        let mut gone = vec![false; vertices.len()];
+        for vi in 0..vertices.len() {
+            let [a, b] = vertices[vi].edges[..] else {
+                continue;
+            };
+            if a == b {
+                continue;
+            }
+            let (Some(ia), Some(ib)) = (
+                edges.iter().position(|e| e.id == a),
+                edges.iter().position(|e| e.id == b),
+            ) else {
+                continue;
+            };
+            let (ea, eb) = (edges[ia].clone(), edges[ib].clone());
+            let same_faces = (ea.faces[0] == eb.faces[0] && ea.faces[1] == eb.faces[1])
+                || (ea.faces[0] == eb.faces[1] && ea.faces[1] == eb.faces[0]);
+            if !same_faces || ea.curve != eb.curve {
+                continue;
+            }
+            let at = vertices[vi].point;
+            let near = |p: &Point3<f64>| (p - at).norm() < 1e-7;
+            // `ea` run toward the vertex, `eb` away from it.
+            let (start, start_tangent, into) = if near(&ea.end) {
+                (ea.start, ea.start_tangent, ea.end_tangent)
+            } else if near(&ea.start) {
+                (ea.end, -ea.end_tangent, -ea.start_tangent)
+            } else {
+                continue;
+            };
+            let (end, end_tangent, out) = if near(&eb.start) {
+                (eb.end, eb.end_tangent, eb.start_tangent)
+            } else if near(&eb.end) {
+                (eb.start, -eb.start_tangent, -eb.end_tangent)
+            } else {
+                continue;
+            };
+            if into.norm() < 1e-12
+                || out.norm() < 1e-12
+                || into.normalize().dot(&out.normalize()) < 1.0 - 1e-9
+            {
+                continue;
+            }
+            if let (Some(p), Some(q)) = (&ea.circle, &eb.circle)
+                && ((p.center - q.center).norm() > 1e-7 || (p.radius - q.radius).abs() > 1e-7)
+            {
+                continue;
+            }
+            let length = ea.length + eb.length;
+            let mid = match (&ea.curve, &ea.circle) {
+                (CurveKind::Line, _) => nalgebra::center(&start, &end),
+                (CurveKind::Circle, Some(c)) if c.radius > 0.0 => {
+                    let r = start - c.center;
+                    let turn = if c.normal.cross(&r).dot(&start_tangent) < 0.0 {
+                        -1.0
+                    } else {
+                        1.0
+                    };
+                    let half = turn * length / (2.0 * c.radius);
+                    c.center + Rotation3::from_axis_angle(&c.normal, half) * r
+                }
+                _ => at,
+            };
+            let merged = EdgeInfo {
+                length,
+                start,
+                end,
+                mid,
+                start_tangent,
+                end_tangent,
+                ..ea
+            };
+            let mut chain = chains.remove(&(a.0 as u32)).unwrap_or_default();
+            chain.push(b);
+            chain.extend(chains.remove(&(b.0 as u32)).unwrap_or_default());
+            chains.insert(a.0 as u32, chain);
+            edges[ia] = merged;
+            edges.remove(ib);
+            gone[vi] = true;
+            for v in &mut vertices {
+                for id in &mut v.edges {
+                    if *id == b {
+                        *id = a;
+                    }
+                }
+            }
+        }
+        let mut index = 0;
+        vertices.retain(|v| {
+            let i = index;
+            index += 1;
+            if gone[i] {
+                return false;
+            }
+            let mut around = v.edges.clone();
+            around.sort_by_key(|e| e.0);
+            around.dedup();
+            match around[..] {
                 // Where only seams end: a cone's apex is a vertex, a pole is not.
                 [] => seams
                     .iter()
-                    .filter(|e| all.contains(&e.id))
+                    .filter(|e| all_edges[i].contains(&e.id))
                     .flat_map(|e| e.faces.iter().flatten())
                     .filter_map(|f| faces.iter().find(|x| x.id == *f))
                     .any(|f| {
@@ -507,6 +606,7 @@ impl Context {
                 _ => true,
             }
         });
+        self.slots[slot as usize].chains = chains;
         let s = &mut self.slots[slot as usize];
         s.edges = Some(Rc::new(edges));
         s.vertices = Some(Rc::new(vertices));
@@ -1758,9 +1858,12 @@ fn geometry(cx: &mut Context, name: &str, args: &[Value]) -> R<Value> {
                 let Entity::Edge(b, i) = e else {
                     return Err("only edges can be blended yet".into());
                 };
+                cx.edges(b)?;
+                let mut picked = vec![EdgeId(i as _)];
+                picked.extend(cx.slots[b as usize].chains.get(&i).into_iter().flatten());
                 match by_body.iter_mut().find(|(slot, _)| *slot == b) {
-                    Some((_, list)) => list.push(EdgeId(i as _)),
-                    None => by_body.push((b, vec![EdgeId(i as _)])),
+                    Some((_, list)) => list.extend(picked),
+                    None => by_body.push((b, picked)),
                 }
             }
             for (slot, edges) in by_body {
