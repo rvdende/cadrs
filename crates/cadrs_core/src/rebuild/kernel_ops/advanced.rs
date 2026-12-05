@@ -964,10 +964,17 @@ impl Rebuilder {
             SplitToolRef::Face(f) => {
                 let (part, ids) = face_ids(state, f).ok_or_else(lost)?;
                 // Trim to face boundaries: a planar face splits only within its edges.
+                let body = part.body.ok_or_else(|| super::super::no_body(part));
                 match face_frame(part, f).filter(|_| !x.trim) {
                     Some(frame) => SplitTool::Plane(kernel_plane(&frame)),
+                    // A curved surface cuts with all its faces (issue #507).
+                    None if part.part.kind == crate::parts::PartKind::Surface
+                        && face_frame(part, f).is_none() =>
+                    {
+                        SplitTool::Body(body?)
+                    }
                     None => SplitTool::Face {
-                        body: part.body.ok_or_else(|| super::super::no_body(part))?,
+                        body: body?,
                         face: *ids.first().ok_or_else(lost)?,
                     },
                 }

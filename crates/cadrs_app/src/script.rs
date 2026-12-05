@@ -265,7 +265,10 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
         let view = crate::part_batches::main_view(world);
         let batches = world.resource::<crate::part_batches::PartBatches>();
         return Ok(match what {
-            "batched" => batches.held() as f64,
+            "batched" => {
+                let cache = world.resource::<crate::parts::PartCache>();
+                (batches.held() + batches.held_in_groups(cache)) as f64
+            }
             "display-levels" => batches.with_levels() as f64,
             _ => view.map_or(0.0, |v| {
                 let scene = batches.scene();
@@ -605,7 +608,7 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
         parts.iter().map(|p| mass(p).map(|m| f(&m))).sum()
     };
     match what {
-        "parts" if part.is_none() => Ok(cache.parts.len() as f64),
+        "parts" if part.is_none() => Ok(cache.shown_count() as f64),
         "errors" if part.is_none() => Ok(cache.errors.len() as f64),
         // #493: the cosmetic threads' textures on the parts (one a thread and part).
         "thread-textures" if part.is_none() => Ok(world

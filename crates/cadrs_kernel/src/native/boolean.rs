@@ -3491,6 +3491,9 @@ pub enum Mode {
     /// Only where the faces of the two meet: the intersection edges (and edges of one lying
     /// on faces of the other), as a body of edges.
     Section,
+    /// Every piece of the target, as [`Mode::Imprint`], with the pieces of the tool (a sheet)
+    /// inside it, sharing the cut edges: faces only, for [`split_by_sheet`] to sort into solids.
+    Split,
 }
 
 /// The section of two bodies: the edges where their faces meet (a body of edges, no faces).
@@ -3500,6 +3503,12 @@ pub fn section(a: &Body, b: &Body) -> Result<Body> {
 
 pub fn imprint(a: &Body, b: &Body, faces: Option<Vec<usize>>) -> Result<BoolOut> {
     run(a, b, Mode::Imprint(faces), RunOpts::plain())
+}
+
+/// The faces of solid `a` cut by sheet `b`, and the pieces of `b` inside `a`, on shared edges:
+/// no shells ([`Mode::Split`]).
+pub fn split_by_sheet(a: &Body, b: &Body) -> Result<BoolOut> {
+    run(a, b, Mode::Split, RunOpts::plain())
 }
 
 /// One run of the boolean.
@@ -3541,7 +3550,7 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
     };
     let op = match &mode {
         Mode::Bool(op) => *op,
-        Mode::Imprint(_) | Mode::Section => BoolOp::Subtract,
+        Mode::Imprint(_) | Mode::Section | Mode::Split => BoolOp::Subtract,
     };
     let selected = |f: usize| -> bool {
         match &mode {
@@ -3549,7 +3558,8 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
             _ => true,
         }
     };
-    let imprinting = matches!(mode, Mode::Imprint(_));
+    let splitting = matches!(mode, Mode::Split);
+    let imprinting = splitting || matches!(mode, Mode::Imprint(_));
     // Disjoint boxes: nothing to intersect.
     let (ba, bb) = (a.bbox(), b.bbox());
     if !ba.grow(run_tol).overlaps(&bb.grow(run_tol)) {
@@ -5770,7 +5780,7 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
     type Ready = (bool, Option<Option<(P3, V3)>>, Option<Class>);
     let ready_one = |sk: usize| -> Ready {
         let (fi, loops) = &subs[sk];
-        if imprinting {
+        if imprinting && !(splitting && faces[*fi].owner == 1) {
             return (true, None, None);
         }
         if coincident[*fi].is_empty() {
@@ -5784,7 +5794,7 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
         super::par::map(&(0..subs.len()).collect::<Vec<usize>>(), |&i| ready_one(i));
     for (sk, (fi, loops)) in subs.into_iter().enumerate() {
         let f = &faces[fi];
-        if imprinting {
+        if imprinting && !(splitting && f.owner == 1) {
             if f.owner == 0 {
                 keep.push((fi, loops, false));
             }
@@ -6072,6 +6082,9 @@ fn run(a: &Body, b: &Body, mode: Mode, opts: RunOpts) -> Result<BoolOut> {
         for (i, (f, src)) in out.faces.iter().zip(&from).enumerate() {
             eprintln!("out face {i} {:?} from {src:?}", f.surf.kind());
         }
+    }
+    if splitting {
+        return Ok(BoolOut { body: out, from });
     }
     assemble_shells(&mut out)?;
     prof.mark("shells");

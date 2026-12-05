@@ -1,0 +1,10 @@
+Before (main, 78163283):
+
+  test applied::shell_after_a_draft_and_fillets ... FAILED
+  assertion `left == right` failed
+    left: Some("Shell failed: operation failed: the moved faces no longer meet at a corner")
+   right: None
+
+After:
+
+  test applied::shell_after_a_draft_and_fillets ... ok
