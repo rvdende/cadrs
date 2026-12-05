@@ -56,6 +56,28 @@ fn check(dir: &Path) -> Result<(), String> {
         return Ok(());
     }
     let mut wrong = Vec::new();
+    // The first step whose volume or count of solids differs: where to look.
+    if let (Some(Value::Array(log, _)), Some(theirs)) = (got.get("log"), want["log"].as_array()) {
+        for (mine, theirs) in log.iter().zip(theirs) {
+            let (Some(m), t) = (mine.get("msg"), &theirs["msg"]) else {
+                continue;
+            };
+            let (v, s) = (number(m.get("vol")), number(m.get("solids")));
+            let differs = match (v, t["vol"].as_f64()) {
+                // (Onshape's volumes along the way are at its default accuracy.)
+                (Some(a), Some(b)) => (a - b).abs() > 1e-4 * b.abs().max(1.0),
+                _ => false,
+            } || s != t["solids"].as_f64();
+            if differs {
+                wrong.push(format!(
+                    "first at step {} {}: vol {v:?} solids {s:?} (Onshape: {} {})",
+                    theirs["id"], theirs["op"], t["vol"], t["solids"]
+                ));
+                break;
+            }
+        }
+    }
+    let first = wrong.len();
     for (key, rel) in [("vol", 1e-6), ("area", 1e-6)] {
         let (Some(a), Some(b)) = (number(got.get(key)), want[key].as_f64()) else {
             wrong.push(format!("{key} missing"));
@@ -86,18 +108,26 @@ fn check(dir: &Path) -> Result<(), String> {
             }
         }
     }
-    if wrong.is_empty() {
+    if wrong.len() == first {
         Ok(())
     } else {
         Err(wrong.join("; "))
     }
 }
 
-/// The cases that don't match yet, by number: `tests/cadevolve_failing.txt`.
+/// The cases that don't match, by name: `tests/cadevolve_failing.txt` and
+/// `tests/cadevolve_adjudicated.txt`.
 fn known_failures() -> Vec<String> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cadevolve_failing.txt");
-    std::fs::read_to_string(path)
+    let read = |name: &str| {
+        std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests")
+                .join(name),
+        )
         .unwrap_or_default()
+    };
+    // Those not right yet, and those where cadrs is the exact side and stays as it is.
+    (read("cadevolve_failing.txt") + &read("cadevolve_adjudicated.txt"))
         .lines()
         .filter_map(|l| l.split_whitespace().next().map(str::to_string))
         .filter(|l| !l.starts_with('#'))

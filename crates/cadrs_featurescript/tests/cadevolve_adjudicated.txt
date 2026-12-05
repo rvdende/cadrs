@@ -1,0 +1,4 @@
+# Cases where cadrs and Onshape differ and cadrs is the exact one: they stay different.
+2472_sphere_basic_with_parametric_hexagrid_spike_array  Spikes start 1e-4 inside a sphere whose sag over them is 5e-4: the true union leaves a ring of each spike's base exposed; Parasolid closes the 4e-4 mm gap (cq2fs's hard100 adjudications).
+3031_sphere_geo_cable_with_parametric_spike_array  As 2472.
+5080_cylinder_chamfered_grip_ribs  A rib's flat back touches the tube (radius 7) along a line; Parasolid's union fills the sliver between them (3 µm at its widest, 0.0073 mm³ a rib) and makes one solid. cadrs leaves them two bodies, as its Parasolid rules do bodies that only touch.

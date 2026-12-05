@@ -1080,7 +1080,21 @@ pub fn call(interp: &mut Interp, name: &str, args: &[Value], _line: usize) -> Op
     if !GEOMETRY.contains(&name) {
         return None;
     }
-    Some(geometry(&mut interp.context, name, args))
+    let r = geometry(&mut interp.context, name, args);
+    if name.starts_with("op") && trace() {
+        let id = args.get(1).map(Value::to_string).unwrap_or_default();
+        match &r {
+            Ok(_) => eprintln!("{name} {id}"),
+            Err(e) => eprintln!("{name} {id}: {e}"),
+        }
+    }
+    Some(r)
+}
+
+/// `CADRS_FS_TRACE=1` prints every operation as it runs, and what failed.
+fn trace() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("CADRS_FS_TRACE").is_some())
 }
 
 fn query(q: Query) -> Value {
@@ -1873,6 +1887,9 @@ fn geometry(cx: &mut Context, name: &str, args: &[Value]) -> R<Value> {
             }
             for (slot, edges) in by_body {
                 let body = cx.body(slot)?;
+                if trace() {
+                    eprintln!("  {name} of {} edges: {:?}", edges.len(), edges);
+                }
                 let out = if name == "opFillet" {
                     kernel(
                         cx.kernel
