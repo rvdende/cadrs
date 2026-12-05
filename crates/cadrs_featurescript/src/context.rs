@@ -405,8 +405,13 @@ fn loops_of(curves: &[Curve2]) -> R<Vec<SketchLoop>> {
 
 impl Context {
     pub fn new() -> Context {
+        let mut kernel = DefaultKernel::new();
+        // FeatureScript is Onshape's: its unions and tolerances are Parasolid's (process-wide).
+        kernel
+            .set_rules(cadrs_kernel::native::tol::KernelRules::Onshape)
+            .expect("Onshape's tolerances are valid");
         Context {
-            kernel: DefaultKernel::new(),
+            kernel,
             slots: Vec::new(),
             sketches: Vec::new(),
             caps: Vec::new(),

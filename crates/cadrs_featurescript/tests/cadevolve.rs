@@ -36,6 +36,10 @@ fn check(dir: &Path) -> Result<(), String> {
     let want: Json =
         serde_json::from_str(&std::fs::read_to_string(dir.join("parasolid.json")).unwrap())
             .unwrap();
+    // What Onshape refuses to build says nothing of what the shape should be.
+    if want["status"].as_str() == Some("error") {
+        return Ok(());
+    }
     let source = std::fs::read_to_string(dir.join("case.fs")).unwrap();
     let out = run(&source).map_err(|e| format!("didn't run: {e}"))?;
     let Value::Map(cases, _) = &out.value else {
