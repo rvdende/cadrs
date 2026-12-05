@@ -11,7 +11,6 @@
 3648_dome_hemisphere_with_elliptical_fenestration_and_embossed_trace  error: opBoolean: operation failed: the boolean left an open shell
 3829_annular_ring_embossed_gear_teeth_and_mounts  error: opBoolean: operation failed: the boolean left an open shell
 3999_dome_with_embossed_contours_and_cutouts_and_snap_features  shape: vol 3147.720086 (Onshape: 3147.742218); area 3087.570079 (Onshape: 3086.073116); solids 7 (Onshape: 1) | first at step 493 "union": vol Some(3147.345086253811) solids Some(2.0) (Onshape: 3147.3487632146007 1)
-4138_dome_with_nested_fenestrated_panels_and_snap_flange  topology: faces 92 (Onshape: 90); edges 238 (Onshape: 208)
 4432_dome_with_crown_gear_teeth_and_prong_spike_array  error: opBoolean: operation failed: the boolean left an open shell
 4857_dome_with_nested_lattice_and_snap_lug_array  error: opBoolean: operation failed: the boolean left an open shell
 5532_cylinder_shell_with_diagonal_wave_louvres  shape: vol 9097.331610 (Onshape: 9096.143948); area 10337.534027 (Onshape: 10337.246468) | first at step 13 "chamfer": vol Some(274.4626815214619) solids Some(1.0) (Onshape: 275.1608491461609 1)

@@ -2160,3 +2160,53 @@ fn half_a_ball_through_its_poles_has_one_round_face() {
     let bump = k.boolean(BoolOp::Subtract, ball, &[block]).unwrap().bodies[0];
     assert_eq!(k.faces(bump).unwrap().len(), 2);
 }
+
+/// CADEvolve 4138: a ball with a hole down through its pole, cut in two across its middle and
+/// joined again. Its round face's two pieces are one face as they lie, their seams end to end.
+#[test]
+fn a_holed_ball_s_halves_join_into_one_round_face() {
+    let mut k = DefaultKernel::new();
+    let ball = k
+        .primitive(&Primitive::Sphere {
+            center: Point3::origin(),
+            radius: 10.0,
+            axis: Vector3::z_axis(),
+            seam: Vector3::x_axis(),
+        })
+        .unwrap()
+        .bodies[0];
+    let drill = k
+        .primitive(&Primitive::Cylinder {
+            base: Point3::new(0.0, 0.0, 0.0),
+            axis: Vector3::z_axis(),
+            radius: 1.0,
+            height: 20.0,
+        })
+        .unwrap()
+        .bodies[0];
+    let holed = k.boolean(BoolOp::Subtract, ball, &[drill]).unwrap().bodies[0];
+    let faces = k.faces(holed).unwrap().len();
+    let volume = k.mass_properties(holed).unwrap().volume;
+    let above = k
+        .primitive(&Primitive::Box {
+            min: Point3::new(-20.0, -20.0, 5.0),
+            max: Point3::new(20.0, 20.0, 20.0),
+        })
+        .unwrap()
+        .bodies[0];
+    let top = k
+        .boolean(BoolOp::Intersect, holed, &[above])
+        .unwrap()
+        .bodies[0];
+    let bottom = k.boolean(BoolOp::Subtract, holed, &[above]).unwrap().bodies[0];
+    let joined = k.boolean(BoolOp::Union, top, &[bottom]).unwrap().bodies[0];
+    let kinds: Vec<_> = k
+        .faces(joined)
+        .unwrap()
+        .iter()
+        .map(|f| (f.kind, f.area))
+        .collect();
+    assert_eq!(kinds.len(), faces, "{kinds:?}");
+    let v = k.mass_properties(joined).unwrap().volume;
+    assert!((v - volume).abs() < 1e-6 * volume, "{v} vs {volume}");
+}
