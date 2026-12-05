@@ -844,6 +844,36 @@ impl NativeKernel {
     }
 
     /// [`Self::carry_colors`] for an operation's outcome.
+    /// A blend's result without the edges it replaced and left in the body's arrays (a
+    /// chamfered rim's old circle, which no face uses): they were listed as edges of the body.
+    fn tidied(&mut self, r: Result<OpResult>) -> Result<OpResult> {
+        let mut o = r?;
+        for id in &mut o.bodies {
+            let b = self.get(*id)?;
+            if b.faces.is_empty() {
+                continue;
+            }
+            let mut used = vec![false; b.edges.len()];
+            for c in b.faces.iter().flat_map(|f| f.loops.iter().flatten()) {
+                used[c.edge] = true;
+            }
+            for w in &b.wires {
+                for &(e, _) in &w.edges {
+                    used[e] = true;
+                }
+            }
+            if used.iter().all(|&u| u) {
+                continue;
+            }
+            let mut tidy = (**b).clone();
+            tidy.drop_unused_edges();
+            let old = *id;
+            *id = self.insert_sound(tidy);
+            self.release(old);
+        }
+        Ok(o)
+    }
+
     fn colored(&mut self, r: Result<OpResult>) -> Result<OpResult> {
         if let Ok(o) = &r {
             self.carry_colors(o);
@@ -2397,6 +2427,7 @@ impl Kernel for NativeKernel {
         self.at_working_size(body, |k, body, by| {
             let opts = ChamferOpts::new(chamfer_scaled(spec, by));
             let r = super::blend::chamfer(k, body, edges, &opts);
+            let r = k.tidied(r);
             let r = k.dumped(&r);
             k.colored(r)
         })
@@ -2487,6 +2518,7 @@ impl Kernel for NativeKernel {
                 }
                 r => r,
             };
+            let r = k.tidied(r);
             let r = k.dumped(&r);
             k.colored(r)
         })

@@ -2,3 +2,5 @@
 2472_sphere_basic_with_parametric_hexagrid_spike_array  Spikes start 1e-4 inside a sphere whose sag over them is 5e-4: the true union leaves a ring of each spike's base exposed; Parasolid closes the 4e-4 mm gap (cq2fs's hard100 adjudications).
 3031_sphere_geo_cable_with_parametric_spike_array  As 2472.
 5080_cylinder_chamfered_grip_ribs  A rib's flat back touches the tube (radius 7) along a line; Parasolid's union fills the sliver between them (3 µm at its widest, 0.0073 mm³ a rib) and makes one solid. cadrs leaves them two bodies, as its Parasolid rules do bodies that only touch.
+20_sphere_cap  The cutting box's four sides touch the sphere (radius 12) at a point each on its equator; Parasolid leaves a vertex at each, on no edge (4 vertices, 1 edge). The cap has one circle and no vertex.
+5645_annular_clamp_ring_with_spiral_boss_and_snap_ribs  Every edge of a 0.9 × 1.4 × 0.6 block rounded 0.4: wider than the block is tall, at edges that share corners. Onshape gives one volume for the whole ring of 54 solids and nothing of the block's own shape to build to; cadrs refuses the fillet.

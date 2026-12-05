@@ -2091,3 +2091,41 @@ fn fillets_wider_than_the_face_between_them_cut_one_another() {
     // Two flat sides, two ends, four fillets.
     assert_eq!(k.faces(rounded).unwrap().len(), 8);
 }
+
+/// CADEvolve 191: a sphere's cap with its rim chamfered. The rim's old circle stayed in the
+/// body's arrays, used by no face, and was listed as an edge of the part.
+#[test]
+fn a_chamfered_rim_leaves_no_edge_without_faces() {
+    let mut k = DefaultKernel::new();
+    let ball = k
+        .primitive(&Primitive::Sphere {
+            center: Point3::origin(),
+            radius: 12.0,
+            axis: Vector3::z_axis(),
+            seam: Vector3::x_axis(),
+        })
+        .unwrap()
+        .bodies[0];
+    let slab = k
+        .primitive(&Primitive::Box {
+            min: Point3::new(-12.0, -12.0, 8.0),
+            max: Point3::new(12.0, 12.0, 12.0),
+        })
+        .unwrap()
+        .bodies[0];
+    let cap = k.boolean(BoolOp::Intersect, ball, &[slab]).unwrap().bodies[0];
+    let rim: Vec<EdgeId> = k
+        .edges(cap)
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.faces[0] != e.faces[1] && e.faces[1].is_some())
+        .map(|e| e.id)
+        .collect();
+    assert_eq!(rim.len(), 1);
+    let opts = ChamferOpts::new(ChamferSpec::EqualDistance(0.5));
+    let cut = k.chamfer_with(cap, &rim, &opts).unwrap().bodies[0];
+    assert!(k.edges(cut).unwrap().iter().all(|e| e.faces[0].is_some()));
+    // (Onshape's volume for this cap, as `cadquery::tests::chamfered_sphere_rims_as_parasolid`.)
+    let v = k.mass_properties(cut).unwrap().volume;
+    assert!((v - 531.1410166167934).abs() < 1e-6, "{v}");
+}

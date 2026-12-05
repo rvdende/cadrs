@@ -458,6 +458,11 @@ impl Context {
         }
     }
 
+    /// The bodies the script has left, in the order they were made.
+    pub fn bodies_left(&self) -> Vec<BodyId> {
+        self.slots.iter().filter_map(|s| s.body).collect()
+    }
+
     fn body(&self, slot: u32) -> R<BodyId> {
         self.slots
             .get(slot as usize)
