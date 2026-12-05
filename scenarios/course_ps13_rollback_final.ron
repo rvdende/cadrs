@@ -27,7 +27,7 @@ Scenario(
         WaitFor("document-shell"),
         Custom("control-arm add"),
         Key("P"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(142.8, -6.4)),
         Wait(3),

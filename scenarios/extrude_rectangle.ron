@@ -32,7 +32,7 @@ Scenario(
         Hover(world(128.2, -64.1)),
         Wait(3),
         Screenshot("02-sketch-accepted"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Screenshot("03-isometric-view"),
         Click(ui("extrude")),
         WaitFor("extrude-dialog"),

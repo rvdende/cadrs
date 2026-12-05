@@ -8,7 +8,7 @@ Scenario(
     steps: [
         WaitFor("document-shell"),
         Custom("sketch top rect 0 0 60 40"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Click(ui("sheet-metal-model")),
         WaitFor("sheet-metal-model-dialog"),
         Click(ui("sheet-metal-model-operation-2")),

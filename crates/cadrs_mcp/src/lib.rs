@@ -1095,8 +1095,9 @@ impl Cadrs {
     }
 
     #[tool(
-        description = "Rename a part and/or set its colour ([r, g, b], with an optional alpha for \
-        see-through parts such as glass). Returns the part's name and id."
+        description = "Rename a part, set its colour ([r, g, b], with an optional alpha for \
+        see-through parts such as glass; with `faces`, only those faces: a light, a grille), or hide or show it (a reference image in the way of a \
+        screenshot). Returns the part's name and id."
     )]
     async fn set_part(
         &self,

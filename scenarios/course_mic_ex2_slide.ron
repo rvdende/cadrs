@@ -35,7 +35,7 @@ Scenario(
         ClickWorld(117, 0),
         Key("Escape"),
         Click(ui("sketch-dialog-accept")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(7, 128)),
         Wait(3),

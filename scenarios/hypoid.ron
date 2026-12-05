@@ -11,7 +11,7 @@ Scenario(
         SetTimeout(120.0),
         Custom("sketch front chain 0 0 0 -60"),
         Custom("sketch top chain 0 25 -60 25"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Click(ui("gear")),
         WaitFor("gear-dialog"),

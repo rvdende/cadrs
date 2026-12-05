@@ -1,0 +1,102 @@
+// A loop of curves drawn in a 3D sketch is filled with a surface: four lines round a 40 × 30
+// rectangle on the Top plane make a surface part of 1200 mm². A rib drawn between two sides
+// lands on them and splits the panel in two; a dragged box selects the points, which the
+// gizmo's square scales and its ring turns; the surface
+// follows a corner lifted 20 mm.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Hover(ui("sketch")),
+        Click(ui("sketch-menu-sketch-3d")),
+        WaitFor("sketch-3d-line"),
+        Key("Numpad7"),
+        Wait(20),
+        Click(ui("sketch-3d-line")),
+        Click(xyz(0, 0, 0)),
+        Click(xyz(40, 0, 0)),
+        Click(xyz(40, 30, 0)),
+        Click(xyz(0, 30, 0)),
+        Click(xyz(0, 0, 0)),
+        Key("Enter"),
+        ExpectValue("sketch3d curves", 4),
+        ExpectValue("parts", 1),
+        Screenshot("00-filled"),
+        ExpectNear("area", 1200, 0.001),
+        // A rib from the middle of one side to the middle of the other: each side gains a
+        // point where the rib lands on it, and the loop is two panels.
+        Click(xyz(20, 0, 0)),
+        Click(xyz(20, 30, 0)),
+        Key("Enter"),
+        ExpectValue("sketch3d curves", 7),
+        ExpectNear("area", 1200, 0.001),
+        Key("Escape"),
+        // A box dragged over the sketch selects its six points.
+        Drag(xyz(-5, -5, 0), xyz(45, 35, 0)),
+        ExpectValue("sketch3d selected", 6),
+        // The square past the X arrow's tip (64 px arrows at 3.95 px/mm: 20.25 mm from the
+        // selection's centre at 20, 15), dragged twice as far out: twice as long in X.
+        Drag(xyz(40.25, 15, 0), xyz(60.5, 15, 0)),
+        Key("Enter"),
+        ExpectNear("area", 2400, 3),
+        // The quarter ring about Z, dragged a quarter turn: the rib's end goes from 20, 30 to
+        // 5, 15.
+        Drag(xyz(28, 23, 0), xyz(12, 23, 0)),
+        Key("Enter"),
+        ExpectNear("sketch3d x", 5, 0.5),
+        ExpectNear("sketch3d y", 15, 0.5),
+        ExpectNear("area", 2400, 3),
+        Screenshot("00b-scaled-and-turned"),
+        Key("Escape"),
+        ExpectValue("sketch3d selected", 0),
+        Key("Numpad0"),
+        Wait(25),
+        Click(xyz(5, 55, 0)),
+        Key("G"),
+        Key("Z"),
+        Key("2"),
+        Key("0"),
+        Key("Enter"),
+        ExpectNear("sketch3d z", 0, 0.001),
+        Wait(5),
+        Screenshot("01-lifted-corner"),
+        Click(ui("sketch")),
+        ExpectValue("errors", 0),
+        ExpectValue("parts", 1),
+        // A second 3D sketch: a line's end clicked on the surface's lifted corner lands on that
+        // vertex, 20 mm up, not on the work plane behind it.
+        Hover(ui("sketch")),
+        Click(ui("sketch-menu-sketch-3d")),
+        WaitFor("sketch-3d-line"),
+        Click(ui("sketch-3d-line")),
+        Click(xyz(60, 60, 0)),
+        Click(xyz(5, 55, 20)),
+        Key("Enter"),
+        ExpectValue("sketch3d curves", 1),
+        ExpectNear("sketch3d z", 20, 0.001),
+        ExpectNear("sketch3d x", 5, 1),
+        ExpectNear("sketch3d y", 55, 1),
+        // And one clicked on the middle of the edge that climbs to that corner lands on the
+        // edge, 10 mm up.
+        Click(xyz(60, 40, 0)),
+        Click(xyz(20, 55, 10)),
+        Key("Enter"),
+        ExpectValue("sketch3d curves", 2),
+        ExpectNear("sketch3d z", 10, 0.5),
+        ExpectNear("sketch3d y", 55, 0.5),
+        // With Ctrl held a click lands on the surface itself: the middle of the patch that
+        // climbs from 0 and 10 mm to the corner at 20 is 7.5 mm up (the point lands on the
+        // facets the surface is drawn with, a little under it here).
+        Click(xyz(60, 20, 0)),
+        KeyDown("Ctrl"),
+        Click(xyz(20, 35, 7.5)),
+        KeyUp("Ctrl"),
+        Key("Enter"),
+        ExpectValue("sketch3d curves", 3),
+        ExpectNear("sketch3d z", 7.5, 2),
+        ExpectNear("sketch3d x", 20, 2),
+        ExpectNear("sketch3d y", 35, 2),
+        Click(ui("sketch")),
+        ExpectValue("errors", 0),
+    ],
+)

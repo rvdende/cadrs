@@ -178,7 +178,7 @@ Scenario(
         Wait(3),
         Screenshot("13-main-sketch-20"),
         Click(ui("sketch-dialog-accept")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Wait(10),
         DoubleClick(ui("feature-extrude-3")),
         WaitFor("extrude-dialog-title"),

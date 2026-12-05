@@ -33,7 +33,7 @@ Scenario(
         WaitFor("document-shell"),
         Custom("sketch front centreline 0 0 0 30 rect 5 0 10 20"),
         Key("P"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Key("Shift+W"),
         WaitFor("revolve-dialog"),

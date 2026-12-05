@@ -19,7 +19,7 @@ Scenario(
         Key("Shift+E"),
         WaitFor("extrude-dialog"),
         ClickWorld(0, 0),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Scroll(ui("extrude-depth-field"), 3),
         Wait(3),

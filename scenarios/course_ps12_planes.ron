@@ -26,7 +26,7 @@ Scenario(
     steps: [
         WaitFor("document-shell"),
         Custom("sketch top rect 0 0 100 60"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("Shift+E"),
         WaitFor("extrude-dialog"),
         Click(xyz(50, 30, 0)),
@@ -116,7 +116,7 @@ Scenario(
         Wait(3),
         Screenshot("09-plane-mid-plane-flip-alignment"),
         Click(ui("plane-dialog-cancel")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         // Plane point.
         Click(ui("plane")),

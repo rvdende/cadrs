@@ -48,7 +48,7 @@ Scenario(
         Screenshot("03-name-put-in"),
         Key("Enter"),
         Wait(10),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(148, -18)),
         Wait(3),

@@ -2,7 +2,7 @@
 // a touchpad move the sheet with them, Ctrl with the swipe (a pinch) and the wheel zoom about
 // the pointer; on a touch screen two fingers move and pinch it, and one finger is the left
 // button (it selects by a box).
-// The view starts showing (70, 60)…(260, 145) mm: 6.9789474 px to the millimetre, (165, 102.5)
+// The view starts showing (70, 60)…(260, 145) mm: 7.0421053 px to the millimetre, (165, 102.5)
 // in its middle.
 Scenario(
     start: Some("document"),
@@ -16,32 +16,32 @@ Scenario(
         WaitFor("sch-erc"),
         Custom("eda-zoom 70 60 260 145"),
         Hover(ui("viewport-area")),
-        ExpectNear("eda-zoom", 6.9789474, 0.00001),
+        ExpectNear("eda-zoom", 7.0421053, 0.00001),
         ExpectNear("eda-center-x", 165, 0.0001),
         ExpectNear("eda-center-y", 102.5, 0.0001),
         // A touchpad's two fingers: 40 px right, then 40 px down, and the sheet goes with them.
         Swipe(ui("viewport-area"), 40, 0),
-        ExpectNear("eda-center-x", 159.268477, 0.0005),
+        ExpectNear("eda-center-x", 159.319880, 0.0005),
         Swipe(ui("viewport-area"), 0, 40),
-        ExpectNear("eda-center-y", 108.231523, 0.0005),
-        ExpectNear("eda-zoom", 6.9789474, 0.00001),
+        ExpectNear("eda-center-y", 108.180120, 0.0005),
+        ExpectNear("eda-zoom", 7.0421053, 0.00001),
         // Ctrl with the swipe (a pinch): e times per 100 px. The wheel: 1.2 times a notch.
         KeyDown("Ctrl"),
         Swipe(ui("viewport-area"), 0, 100),
         KeyUp("Ctrl"),
-        ExpectNear("eda-zoom", 18.9707458, 0.0001),
+        ExpectNear("eda-zoom", 19.1424276, 0.0001),
         Scroll(ui("viewport-area"), 1),
-        ExpectNear("eda-zoom", 22.7648949, 0.0001),
+        ExpectNear("eda-zoom", 22.9709131, 0.0001),
         // A touch screen's two fingers, brought to half as far apart: half the zoom; then moved
         // 10 mm of the sheet to the right (to the pixel the fingers are on): it goes with them.
         Pinch(ui("viewport-area"), 200, 100),
-        ExpectNear("eda-zoom", 11.3824475, 0.0001),
+        ExpectNear("eda-zoom", 11.4854551, 0.0001),
         TwoFingerDrag(flat(150, 100), flat(160, 100)),
-        ExpectNear("eda-center-x", 149.268477, 0.2),
-        ExpectNear("eda-center-y", 108.231523, 0.2),
+        ExpectNear("eda-center-x", 149.319880, 0.2),
+        ExpectNear("eda-center-y", 108.180120, 0.2),
         // One finger dragged over the sheet is the left button: the view stays.
         TouchDrag(flat(150, 100), flat(170, 110)),
-        ExpectNear("eda-center-x", 149.268477, 0.2),
-        ExpectNear("eda-zoom", 11.3824475, 0.0001),
+        ExpectNear("eda-center-x", 149.319880, 0.2),
+        ExpectNear("eda-zoom", 11.4854551, 0.0001),
     ],
 )

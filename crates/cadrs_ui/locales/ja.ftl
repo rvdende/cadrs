@@ -114,6 +114,52 @@ preferences-touch-hold = 長押し
 preferences-touch-hold-note = 動かさずに離すと右クリックになり、メニューが開きます。ドラッグすると、どこでもマウスの左ボタンになります。範囲選択、スライダー、ダイアログの移動などです。
 preferences-interface = インターフェース
 preferences-ui-scale = インターフェースの拡大率
+preferences-toolbar-rows = ツールバーの行数
+preferences-toolbar-style = ツールバーのスタイル
+preferences-toolbar-style-buttons = ボタンのみ
+preferences-toolbar-style-labels = ラベル付きボタン
+toolbar-tabs-create = タブを作成
+toolbar-tabs-delete = タブを削除
+toolbar-tabs-reset = ツールバーを既定に戻す
+toolbar-tabs-new-name = タブ
+toolbar-tab-model = モデル
+toolbar-tab-surface = サーフェス
+toolbar-tab-insert = 挿入
+toolbar-tab-sheet-metal = 板金
+toolbar-tab-weldments = 溶接構造
+toolbar-tab-sketch-draw = 作成
+toolbar-tab-sketch-modify = 修正
+toolbar-tab-sketch-constrain = 拘束
+toolbar-tab-sketch3d-curves = 曲線
+toolbar-tab-sketch3d-edit = 編集
+sketch3d-line = 線
+sketch3d-arc = 円弧
+sketch3d-spline = スプライン
+sketch3d-curve = 制御点曲線
+sketch3d-move = 移動
+sketch3d-rotate = 回転
+sketch3d-scale = スケール
+sketch3d-insert-point = 点を挿入
+sketch3d-delete = 削除
+sketch3d-pen = カーブ
+sketch3d-smooth = スムーズ
+sketch3d-corner = コーナー
+toolbar-group-configure = 構成
+toolbar-group-construct = 構築
+toolbar-group-create = 作成
+toolbar-group-modify = 修正
+toolbar-group-arrange = 配置
+toolbar-group-sheet-metal = 板金
+toolbar-group-custom = カスタム
+toolbar-group-insert = 挿入
+toolbar-group-mates = 合致
+toolbar-group-relations = 関係
+toolbar-group-assemble = アセンブル
+toolbar-group-inspect = 検査
+toolbar-group-project = 投影
+toolbar-group-draw = 作図
+toolbar-tool-pattern = パターン
+toolbar-tool-custom-feature = カスタムフィーチャー
 preferences-language = 言語
 preferences-display = ディスプレイ
 preferences-language-later = 一部のテキストは、次に開いたときか再起動後に切り替わります。
@@ -146,6 +192,7 @@ ui-color-scheme-cycle = カラースキーム: { $scheme }（クリックで { $
 
 ## crates/cadrs_ui/src/dock.rs
 ui-dock-hide-panel = パネルを隠す
+ui-dock-show-panel = パネルを表示
 
 ## crates/cadrs_ui/src/document_browser.rs
 ui-document-browser-search = 検索、またはドキュメント ID を貼り付け
@@ -641,7 +688,6 @@ shell-prefs-collab-note = ドキュメントはサーバーを介さず、iroh �
 
 ## crates/cadrs_app/src/document.rs
 shell-doc-workspaces = ワークスペース
-shell-doc-feature-list-toggle = フィーチャーリストの表示/非表示
 shell-doc-exploded-views = 分解ビュー
 shell-doc-named-positions = 名前付き位置
 shell-doc-section-view = 断面ビュー
@@ -1202,6 +1248,7 @@ view-shortcut-right = 右側面ビュー
 view-shortcut-top = 上面ビュー
 view-shortcut-bottom = 下面ビュー
 view-shortcut-isometric = 等角ビュー
+view-shortcut-toolbar-tab = ツールバーのタブ 1～9
 view-shortcut-top-or-bottom = 上面ビュー（Ctrl：下面）
 view-shortcut-front-or-back = 正面ビュー（Ctrl：背面）
 view-shortcut-right-or-left = 右側面ビュー（Ctrl：左側面）
@@ -1238,6 +1285,7 @@ view-shortcut-note = 注記
 view-shortcut-update-workspace = このワークスペースから更新
 view-shortcut-next-cell = 次/前の表のセル
 view-shortcut-no-inferencing = 押している間は推定をオフ
+view-shortcut-new-folder = 選択したフィーチャーを新しいフォルダーに入れる
 
 ## crates/cadrs_app/src/sketch.rs
 sketch-tool-use = 使用
@@ -1526,6 +1574,7 @@ model-sketch-3d-arc = 円弧
 model-sketch-3d-circle = 円
 model-sketch-3d-spline = スプライン
 model-sketch-3d-bspline = B スプライン
+model-sketch-3d-hint = ビューで描きます。点は手前を向いた平面に置かれます。点をドラッグするか、G、R、S で移動・回転・拡大縮小し、続けて X、Y、Z と数値を入力します。 移動の数値の前に = を入力すると、その座標へ移動します（G Z = 860）。
 model-wrap-emboss = エンボス
 model-wrap-deboss = デボス
 model-wrap-scribe = スクライブ

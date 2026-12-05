@@ -35,7 +35,7 @@ Scenario(
         WaitFor("document-shell"),
         Custom("reflector"),
         Key("P"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(156.2, 8)),
         Wait(3),
@@ -59,7 +59,7 @@ Scenario(
         Click(ui("extrude-end-type-option-2")),
         Custom("view 0 -60"),
         Click(xyz(-40, 40, 2.5)),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Click(ui("extrude-offset-checkbox")),
         Click(ui("extrude-offset-distance-field")),
         Key("Ctrl+A"),
@@ -74,8 +74,7 @@ Scenario(
         // Step 4 (PS27.4): Fillet 1, 6 mm, 12 edges. Each vertical corner edge is picked from
         // the side it can be seen from, the floor edges from steeply above their wall.
         // (Fillet and Chamfer share a toolbar button: its menu opens on hover.)
-        Hover(ui("edge-tool")),
-        Click(ui("edge-tool-menu-fillet")),
+        Click(ui("fillet")),
         WaitFor("fillet-dialog"),
         Custom("view 67.5 40 40 -36 30 0.12"),
         Click(xyz(28, -7, 40)),
@@ -105,7 +104,7 @@ Scenario(
         Key("Ctrl+A"),
         Type("6"),
         Key("Tab"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(152.4, -11.3)),
         Wait(3),
@@ -179,7 +178,7 @@ Scenario(
         Screenshot("07-sketch-point-vertical-65"),
         Key("Enter"),
         Key("K"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         // Step 8 (PS27.8): the tapped hole M10 × 1.5, Blind 20, tapped 10.02.
         Click(ui("hole")),
         WaitFor("hole-dialog"),
@@ -220,7 +219,7 @@ Scenario(
         Custom("view 0 70 0 -65 30 0.08"),
         Click(xyz(0, -60.75, 38)),
         Click(ui("create-selection-add")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Click(ui("linear-pattern-direction-field")),
         Click(xyz(91, 0, 45)),
         Click(ui("linear-pattern-distance-field")),
@@ -258,8 +257,7 @@ Scenario(
         Click(ui("extrude-dialog-accept")),
         // Step 11 (PS27.11): Fillet 2, 6 mm on the pocket's 4 vertical edges.
         // (Fillet and Chamfer share a toolbar button: its menu opens on hover.)
-        Hover(ui("edge-tool")),
-        Click(ui("edge-tool-menu-fillet")),
+        Click(ui("fillet")),
         WaitFor("fillet-dialog"),
         Custom("view 135 40 81.5 0 40 0.08"),
         Click(xyz(75, -16, 40)),
@@ -301,7 +299,7 @@ Scenario(
         Wait(3),
         Screenshot("12-face-mirror-right"),
         Click(ui("mirror-dialog-accept")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         // Step 13 (PS27.13): Mass properties in kg.
         Click(ui("part-row-reflector")),

@@ -392,11 +392,6 @@ pub(crate) enum Role {
     // Add point, and the Line, Arc and Spline buttons.
     Sketch3dPoints,
     Sketch3dCurves,
-    Sketch3dX,
-    Sketch3dY,
-    Sketch3dZ,
-    Sketch3dAdd,
-    Sketch3dMake(u8),
     // Wrap (`crate::wrap_ui`).
     WrapRegions,
     WrapFace,
@@ -2791,18 +2786,6 @@ fn on_number(
 
 fn on_button(a: On<Activate>, q: Query<&Role>, mut commands: Commands) {
     match q.get(a.entity) {
-        Ok(r @ (Role::Sketch3dAdd | Role::Sketch3dMake(_))) => {
-            let r = *r;
-            commands.queue(move |world: &mut World| {
-                let Some(f) = current(world) else { return };
-                let mut k = f.kind.clone();
-                match crate::sketch3d_ui::button(&mut k, r) {
-                    Ok(label) => crate::applied::set(world, k, label),
-                    Err(why) if !why.is_empty() => warn!("3D sketch: {why}"),
-                    Err(_) => {}
-                }
-            });
-        }
         // #493: every thread of the studio cosmetic or modelled.
         Ok(Role::ThreadsAll(cosmetic)) => {
             let cosmetic = *cosmetic;

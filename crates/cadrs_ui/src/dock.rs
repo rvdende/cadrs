@@ -1,16 +1,17 @@
 //! A collapsible side panel, modeled on gpui-component's `Dock` (left placement): a floating
-//! glass panel ([`crate::glass`]) with a ‹ in its top right corner that collapses it (as
-//! triggering [`ToggleDockPanel`] on the panel does; [`DockPanel::collapsible`] leaves the ‹ out
-//! for a panel toggled from elsewhere); the panel then triggers [`DockPanelToggled`], and
-//! whoever shows a way to open it again (an icon on a rail) listens.
+//! glass panel ([`crate::glass`]) with a small triangle in its top left corner that hides it;
+//! a small floating button in its place then shows it again. Triggering [`ToggleDockPanel`] on
+//! the panel does either, and [`DockPanel::collapsible`] leaves both out for a panel toggled
+//! from elsewhere. The panel triggers [`DockPanelToggled`] when it is hidden or shown.
 //!
 //! A grip in the gap on its right, a short line, is the one line drawn between panels: hovering
 //! it shows the column-resize cursor and lights it, and dragging it sets the panel's width
 //! (within its minimum and maximum), so long names fit; a finished drag triggers
 //! [`DockPanelResized`].
 //!
-//! The panel root gets the builder's name, the body `<name>-body`, the ‹ `<name>-collapse` and
-//! the grip `<name>-resize`.
+//! The panel root gets the builder's name, the body `<name>-body`, the triangle
+//! `<name>-collapse`, the button that shows it again `<name>-expand-button` (in `<name>-expand`)
+//! and the grip `<name>-resize`.
 
 use std::borrow::Cow;
 
@@ -103,6 +104,10 @@ struct DockBody(Entity);
 #[derive(Component, Debug, Clone, Copy)]
 struct DockCollapse(Entity);
 
+/// The floating button that shows a panel again, shown while the panel is hidden.
+#[derive(Component, Debug, Clone, Copy)]
+struct DockExpand(Entity);
+
 /// The grip's line.
 #[derive(Component, Debug, Clone, Copy)]
 struct GripLine;
@@ -173,6 +178,7 @@ impl DockPanel {
         let body_name = format!("{name}-body");
         let collapse_name = format!("{name}-collapse");
         let grip_name = format!("{name}-resize");
+        let expand_name = format!("{name}-expand");
         (
             Name::new(name.into_owned()),
             DockPanelState { open, width },
@@ -207,28 +213,70 @@ impl DockPanel {
                     if !collapsible {
                         return;
                     }
-                    // The ‹ in the top right corner, over the content's first row (a panel's
-                    // filter leaves it room).
+                    // The triangle in the top left corner, as a tool button's in its lower
+                    // right: the button is turned half way round, so its own lower right
+                    // corner is the panel's upper left.
                     let mut collapse = b.spawn((
-                        crate::button::IconButton::new(collapse_name, "chevron-left")
-                            .icon_size(18.0)
+                        crate::button::IconButton::new(collapse_name, "dropdown-corner")
+                            .icon_size(CORNER_ICON)
                             .tooltip(crate::i18n::tr("ui-dock-hide-panel"))
                             .build(&theme),
                         DockCollapse(root),
+                        bevy::ui::UiTransform::from_rotation(Rot2::PI),
                         ZIndex(5),
                     ));
                     collapse.insert(Node {
                         position_type: PositionType::Absolute,
-                        top: Val::Px(COLLAPSE_TOP),
-                        right: Val::Px(6.0),
-                        width: Val::Px(COLLAPSE_SIZE),
-                        height: Val::Px(COLLAPSE_SIZE),
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        border_radius: BorderRadius::all(Val::Px(theme.radius)),
+                        top: Val::Px(0.0),
+                        left: Val::Px(0.0),
+                        width: Val::Px(CORNER_SIZE),
+                        height: Val::Px(CORNER_SIZE),
+                        padding: UiRect::all(Val::Px(3.0)),
+                        justify_content: JustifyContent::FlexEnd,
+                        align_items: AlignItems::FlexEnd,
+                        border_radius: BorderRadius::bottom_right(Val::Px(theme.radius_panel)),
                         ..default()
                     });
                 });
+                if collapsible {
+                    // What brings a hidden panel back: a small button floating where the
+                    // panel's corner was.
+                    p.spawn((
+                        Name::new(expand_name.clone()),
+                        DockExpand(root),
+                        Node {
+                            position_type: PositionType::Absolute,
+                            top: Val::Px(0.0),
+                            left: Val::Px(0.0),
+                            border: UiRect::all(Val::Px(1.0)),
+                            border_radius: BorderRadius::all(Val::Px(theme.radius)),
+                            display: if open { Display::None } else { Display::Flex },
+                            ..default()
+                        },
+                        crate::glass::panel(&theme),
+                        ZIndex(5),
+                    ))
+                    .with_children(|e| {
+                        e.spawn((
+                            crate::button::IconButton::new(
+                                format!("{expand_name}-button"),
+                                "chevron-right",
+                            )
+                            .icon_size(16.0)
+                            .tooltip(crate::i18n::tr("ui-dock-show-panel"))
+                            .build(&theme),
+                            DockCollapse(root),
+                        ))
+                        .insert(Node {
+                            width: Val::Px(EXPAND_SIZE),
+                            height: Val::Px(EXPAND_SIZE),
+                            justify_content: JustifyContent::Center,
+                            align_items: AlignItems::Center,
+                            border_radius: BorderRadius::all(Val::Px(theme.radius)),
+                            ..default()
+                        });
+                    });
+                }
                 // The grip, just outside the panel's right edge (its line against the edge), a
                 // few px wider than the line to grab.
                 p.spawn((
@@ -246,7 +294,7 @@ impl DockPanel {
                         bottom: Val::Px(0.0),
                         right: Val::Px(-GRIP_WIDTH),
                         width: Val::Px(GRIP_WIDTH),
-                        padding: UiRect::left(Val::Px(2.0)),
+                        padding: UiRect::left(Val::Px(0.5)),
                         justify_content: JustifyContent::FlexStart,
                         align_items: AlignItems::Center,
                         display: if open { Display::Flex } else { Display::None },
@@ -272,12 +320,10 @@ impl DockPanel {
     }
 }
 
-/// The ‹'s size and its distance from the panel's top, so it lines up with a 28 px field in a
-/// 34 px first row.
-pub const COLLAPSE_SIZE: f32 = 26.0;
-pub const COLLAPSE_TOP: f32 = 5.0;
-/// The room a panel's first row leaves for the ‹ at its right end.
-pub const COLLAPSE_ROOM: f32 = COLLAPSE_SIZE + 10.0;
+/// The corner triangle's button and its triangle, and the button that shows a hidden panel.
+const CORNER_SIZE: f32 = 18.0;
+const CORNER_ICON: f32 = 9.0;
+const EXPAND_SIZE: f32 = 22.0;
 
 const GRIP_WIDTH: f32 = 8.0;
 
@@ -387,10 +433,23 @@ type GripNodes<'w, 's> = Query<
     (Without<DockPanelState>, Without<DockBody>),
 >;
 
+/// An expand button's node, kept apart from the others.
+type ExpandNodes<'w, 's> = Query<
+    'w,
+    's,
+    (&'static DockExpand, &'static mut Node),
+    (
+        Without<DockPanelState>,
+        Without<DockBody>,
+        Without<DockGrip>,
+    ),
+>;
+
 fn sync_docks(
     mut q: Query<(Entity, &DockPanelState, &DockGap, &mut Node), Changed<DockPanelState>>,
     mut q_body: Query<(&DockBody, &mut Node), Without<DockPanelState>>,
     mut q_grip: GripNodes,
+    mut q_expand: ExpandNodes,
 ) {
     for (root, state, gap, mut node) in &mut q {
         node.width = Val::Px(if state.open { state.width } else { 0.0 });
@@ -401,6 +460,15 @@ fn sync_docks(
                     Display::Flex
                 } else {
                     Display::None
+                };
+            }
+        }
+        for (e, mut n) in &mut q_expand {
+            if e.0 == root {
+                n.display = if state.open {
+                    Display::None
+                } else {
+                    Display::Flex
                 };
             }
         }

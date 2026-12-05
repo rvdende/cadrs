@@ -42,7 +42,7 @@ Scenario(
         Key("Escape"),
         Key("Escape"),
         Click(ui("sketch-dialog-accept")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         // Loft 1 through the curves, on its Surface tab: each sketch's two lines (which meet)
         // are one profile.

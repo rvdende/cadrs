@@ -55,7 +55,7 @@ Scenario(
         WaitFor("sample-copy-dialog"),
         Click(ui("sample-copy-dialog-ok")),
         WaitFor("document-shell"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(148, -18)),
         Wait(3),
@@ -103,7 +103,7 @@ Scenario(
         Key("Space"),
         // Step 3: the CARBURETOR assembly; the gasket inserted beside it.
         Click(ui("tab-carburetor-assembly")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Click(ui("insert")),
         WaitFor("insert-dialog"),
@@ -144,7 +144,7 @@ Scenario(
         Screenshot("09-gasket-fastened"),
         // Step 4: FUEL AND POWER TRAIN; Insert → Assemblies → CARBURETOR, beside the drill body.
         Click(ui("tab-fuel-and-power-train")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Click(ui("insert")),
         WaitFor("insert-dialog"),
@@ -204,7 +204,7 @@ Scenario(
         // Step 5: the manifold's two bolt hole edges on its back face (from the top, where the
         // carburetor body doesn't hide one of them) → Insert → Standard content: ISO, Socket
         // head cap screw, M5, 25 → Insert: one on each hole, each with its Fastened mate.
-        Key("Shift+5"),
+        Key("Numpad7"),
         Key("F"),
         Scroll(xyz(0, 0, 22), 4),
         Wait(30),
@@ -229,7 +229,7 @@ Scenario(
         Click(ui("insert-dialog-accept")),
         Key("Space"),
         // From the front and 30° above (two 15° turns), so the body hides neither screw.
-        Key("Shift+1"),
+        Key("Numpad1"),
         Key("ArrowDown"),
         Key("ArrowDown"),
         Key("F"),

@@ -988,12 +988,16 @@ impl Rebuilder {
             next.geoms = state.geoms.clone();
             let mut out =
                 self.finish(id, placed, next, op, state.geoms.clone(), PartKind::Solid)?;
-            // PS9.6: a copy looks like its seed.
+            // PS9.6: a copy looks like its seed, and a surface's mirror image is a surface.
             if let Some(st) = Arc::get_mut(&mut out.state) {
                 for (pid, seed, palette) in sources {
+                    let kind = state.part(seed).map(|p| p.part.kind);
                     if let Some(p) = st.parts.iter_mut().find(|q| q.part.id == pid) {
                         p.part_mut().source = Some(seed);
                         p.part_mut().palette = palette;
+                        if let Some(kind) = kind {
+                            p.part_mut().kind = kind;
+                        }
                     }
                 }
             }

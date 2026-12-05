@@ -3,7 +3,9 @@
 //! - A folder shows at its first feature as a row with a chevron and a folder icon, "Base
 //!   Features (6)"; open, its features follow, indented; closed, they are hidden
 //!   (`ex3-step1.png`). The chevron opens and closes it; its menu unpacks it. The header's New
-//!   folder button puts the selected features in a new folder.
+//!   folder button, the feature menu's Add selection to folder… and **Ctrl+G** put the selected
+//!   features in a new folder, open, with its name selected to type over (Enter keeps it).
+//! - A folder's row shows as selected while all its features are (so a new folder is).
 //! - Dragging a feature row (or a folder row, with its features) shows a blue line where it
 //!   will land; dropping moves it there ([`cadrs_core::commands::MoveFeatures`], one undo step).
 //!   Dragging a selected feature drags every selected feature, in list order. Dropped between two
@@ -12,12 +14,15 @@
 //!   when they all come from above it, else at its end. A feature dropped above a feature it
 //!   uses fails (red, PS11.3).
 
+use bevy::input::ButtonState;
+use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::*;
 use cadrs_core::FeatureId;
 use cadrs_core::commands::{CreateFolder, DeleteFolder, MoveFeatures, SetFolder, UnpackFolder};
 use cadrs_ui::i18n::tr;
 use cadrs_ui::menu::{ContextMenuAnchor, ContextMenuRequested, MenuAction, open_context_menu};
 use cadrs_ui::prelude::*;
+use cadrs_ui::{Selected, ShortcutKey};
 
 use crate::document::FeatureRow;
 use crate::viewport::{Pick, Selection};
@@ -31,7 +36,13 @@ impl Plugin for FeatureFoldersPlugin {
             .init_resource::<PendingFolderRename>()
             .add_systems(
                 Update,
-                (place_drop_line, start_pending_rename).run_if(in_state(AppState::Document)),
+                (
+                    place_drop_line,
+                    start_pending_rename,
+                    group_key,
+                    sync_folder_selected,
+                )
+                    .run_if(in_state(AppState::Document)),
             )
             .add_observer(on_folder_double_click)
             .add_observer(on_folder_rename_commit)
@@ -215,7 +226,8 @@ fn on_new_folder(a: On<bevy::ui_widgets::Activate>, q: Query<&Name>, mut command
     }
 }
 
-/// The header's New folder button: the selected features (in list order) go into a new folder.
+/// The header's New folder button and Ctrl+G: the selected features (in list order) go into a
+/// new folder, which opens with its name ready to type over.
 pub fn new_folder(world: &mut World) {
     let picked: Vec<FeatureId> = world
         .resource::<Selection>()
@@ -226,6 +238,84 @@ pub fn new_folder(world: &mut World) {
             _ => None,
         })
         .collect();
+    folder_of(world, &picked);
+}
+
+/// Ctrl+G in a Part Studio, outside a sketch, a dialog and a text field: [`new_folder`].
+#[allow(clippy::too_many_arguments)]
+fn group_key(
+    mut keys: MessageReader<KeyboardInput>,
+    buttons: Res<ButtonInput<KeyCode>>,
+    focus: Res<bevy::input_focus::InputFocus>,
+    q_fields: Query<(), With<cadrs_ui::KeyboardField>>,
+    q_dialogs: Query<(), With<cadrs_ui::DialogRoot>>,
+    kind: Res<crate::viewport::ActiveKind>,
+    sketch: Option<Res<crate::sketch::SketchSession>>,
+    mut commands: Commands,
+) {
+    for k in keys.read() {
+        if k.state != ButtonState::Pressed || k.shortcut_code() != KeyCode::KeyG {
+            continue;
+        }
+        let ctrl = buttons.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
+        let other = buttons.any_pressed([
+            KeyCode::ShiftLeft,
+            KeyCode::ShiftRight,
+            KeyCode::AltLeft,
+            KeyCode::AltRight,
+        ]);
+        if !ctrl
+            || other
+            || *kind != crate::viewport::ActiveKind::PartStudio
+            || focus.get().is_some_and(|e| q_fields.contains(e))
+            || !q_dialogs.is_empty()
+            || sketch.is_some()
+        {
+            continue;
+        }
+        commands.queue(new_folder);
+    }
+}
+
+/// A folder's row is selected while every feature in it is.
+fn sync_folder_selected(
+    selection: Res<Selection>,
+    doc: Option<Res<ActiveDocument>>,
+    rows: Query<(Entity, &FolderRow, Has<Selected>)>,
+    mut commands: Commands,
+) {
+    let Some(el) = doc.as_ref().and_then(|d| d.active_element()) else {
+        return;
+    };
+    for (e, row, has) in &rows {
+        let want = el
+            .folders()
+            .iter()
+            .find(|f| f.id == row.0)
+            .is_some_and(|f| {
+                !f.features.is_empty()
+                    && f.features
+                        .iter()
+                        .all(|id| selection.contains(Pick::Feature(*id)))
+            });
+        if want && !has {
+            commands.entity(e).try_insert(Selected);
+        } else if !want && has {
+            commands.entity(e).try_remove::<Selected>();
+        }
+    }
+}
+
+/// The feature menu's Add selection to folder… (PS3.1): the selected features (or the row's
+/// feature) go into a new folder, which opens with its name ready to edit.
+pub fn add_selection_to_folder(world: &mut World, id: FeatureId) {
+    let targets = crate::feature_list::menu_targets(world, id);
+    folder_of(world, &targets);
+}
+
+/// `picked` (in list order) go into a new folder, open, which stays selected (its features do)
+/// and whose name is edited in place as soon as its row is there. One undo step.
+fn folder_of(world: &mut World, picked: &[FeatureId]) {
     let Some(mut doc) = world.get_resource_mut::<ActiveDocument>() else {
         return;
     };
@@ -242,41 +332,13 @@ pub fn new_folder(world: &mut World) {
     if features.is_empty() {
         return;
     }
-    let _ = doc.execute(&CreateFolder {
-        element,
-        folder: FeatureId::new(),
-        name: None,
-        features,
-    });
-}
-
-/// The feature menu's Add selection to folder… (PS3.1): the selected features (or the row's
-/// feature) go into a new folder, which opens with its name ready to edit.
-pub fn add_selection_to_folder(world: &mut World, id: FeatureId) {
-    let targets = crate::feature_list::menu_targets(world, id);
-    let Some(mut doc) = world.get_resource_mut::<ActiveDocument>() else {
-        return;
-    };
-    let Some(el) = doc.active_element() else {
-        return;
-    };
-    let element = el.id;
-    let features: Vec<FeatureId> = el
-        .features()
-        .iter()
-        .map(|f| f.id)
-        .filter(|f| targets.contains(f))
-        .collect();
-    if features.is_empty() {
-        return;
-    }
     let folder = FeatureId::new();
     if doc
         .execute(&CreateFolder {
             element,
             folder,
             name: None,
-            features,
+            features: features.clone(),
         })
         .is_ok()
     {
@@ -290,6 +352,7 @@ pub fn add_selection_to_folder(world: &mut World, id: FeatureId) {
         let n = doc.history.undo_len();
         doc.squash_since(n - 2, "Add selection to folder");
         world.resource_mut::<PendingFolderRename>().0 = Some(folder);
+        world.resource_mut::<Selection>().0 = features.into_iter().map(Pick::Feature).collect();
     }
 }
 

@@ -34,7 +34,7 @@ Scenario(
         WaitFor("document-shell"),
         Custom("gear-cover"),
         Key("P"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(161, -102)),
         Wait(3),
@@ -51,7 +51,7 @@ Scenario(
         // Step 3 (PS17.3): Shell the bottom face, 4 mm.
         Click(ui("shell")),
         WaitFor("shell-dialog"),
-        Key("Shift+6"),
+        Key("Ctrl+Numpad7"),
         Click(xyz(0, -100, 0)),
         Click(ui("shell-thickness-field")),
         Key("Ctrl+A"),
@@ -64,7 +64,7 @@ Scenario(
         Wait(3),
         Screenshot("03-shell-bottom-4mm"),
         Click(ui("shell-dialog-accept")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         // Step 4 (PS17.4): Sketch 4 on the bosses' top face.
         Click(ui("sketch")),
         WaitFor("sketch-dialog"),
@@ -149,7 +149,7 @@ Scenario(
         Wait(3),
         Screenshot("04-sketch-points"),
         Key("Enter"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         // Step 5 (PS17.5): the hole.
         Click(ui("hole")),
         WaitFor("hole-dialog"),
@@ -188,12 +188,12 @@ Scenario(
         Screenshot("07a-drag-drop-line"),
         Release,
         Wait(20),
-        Key("Shift+6"),
+        Key("Ctrl+Numpad7"),
         Key("F"),
         Hover(world(150.2, 10.7)),
         Wait(3),
         Screenshot("07-shell-reordered-below"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Drag(ui("feature-sketch-4"), ui_at("rollback-bar", 0.5, 0.0)),
         // The hole's ⓘ (its long callout ends in "…" so the ⓘ shows) gives the reason.
         Hover(ui("feature-ø-5-3-mm-thru----ø-9-75-mm---5-mm-info")),
@@ -202,8 +202,7 @@ Scenario(
         Key("Ctrl+Z"),
         // Step 7 (PS17.7): Chamfer, Distance and angle 2 mm × 45°.
         // (Fillet and Chamfer share a toolbar button: its menu opens on hover.)
-        Hover(ui("edge-tool")),
-        Click(ui("edge-tool-menu-chamfer")),
+        Click(ui("chamfer")),
         WaitFor("chamfer-dialog"),
         Click(xyz(-15, -40, 46)),
         Click(xyz(45, -40, 46)),
@@ -219,8 +218,7 @@ Scenario(
         Click(ui("chamfer-dialog-accept")),
         // Step 8 (PS17.8): Fillet 1, three bottom edges, R1, overflow on.
         // (Fillet and Chamfer share a toolbar button: its menu opens on hover.)
-        Hover(ui("edge-tool")),
-        Click(ui("edge-tool-menu-fillet")),
+        Click(ui("fillet")),
         WaitFor("fillet-dialog"),
         Click(xyz(55, -100, 0)),
         Click(xyz(49.142, -194.142, 0)),
@@ -235,8 +233,7 @@ Scenario(
         Click(ui("fillet-dialog-accept")),
         // Step 9 (PS17.9): Fillet 2 on the slope's edge: Radius 3, then Width 3.
         // (Fillet and Chamfer share a toolbar button: its menu opens on hover.)
-        Hover(ui("edge-tool")),
-        Click(ui("edge-tool-menu-fillet")),
+        Click(ui("fillet")),
         WaitFor("fillet-dialog"),
         Click(xyz(55, -140, 36)),
         Click(ui("fillet-size-field")),

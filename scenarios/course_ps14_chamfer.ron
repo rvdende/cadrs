@@ -19,7 +19,7 @@ Scenario(
         WaitFor("document-shell"),
         Custom("sketch top rect 0 0 60 40 circle 110 20 10"),
         Key("P"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("Shift+E"),
         WaitFor("extrude-dialog"),
         Click(xyz(30, 20, 0)),
@@ -30,8 +30,7 @@ Scenario(
         Key("Enter"),
         Key("F"),
         // (Fillet and Chamfer share a toolbar button: its menu opens on hover.)
-        Hover(ui("edge-tool")),
-        Click(ui("edge-tool-menu-chamfer")),
+        Click(ui("chamfer")),
         WaitFor("chamfer-dialog"),
         Click(xyz(60, 0, 15)),
         Hover(world(137.9, 22.7)),
@@ -78,8 +77,7 @@ Scenario(
         Screenshot("05-second-edge-direction-override"),
         Click(ui("chamfer-dialog-accept")),
         // (Fillet and Chamfer share a toolbar button: its menu opens on hover.)
-        Hover(ui("edge-tool")),
-        Click(ui("edge-tool-menu-chamfer")),
+        Click(ui("chamfer")),
         WaitFor("chamfer-dialog"),
         Click(xyz(120, 20, 30)),
         Click(ui("chamfer-distance-field")),

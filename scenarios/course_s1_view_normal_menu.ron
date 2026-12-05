@@ -26,7 +26,7 @@ Scenario(
         Hover(world(123.1, -81.8)),
         Wait(3),
         Screenshot("03-normal-to-sketch-plane"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("Enter"),
         RightClick(xyz(0, 0, 30)),
         WaitFor("viewport-context-menu"),

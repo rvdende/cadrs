@@ -146,15 +146,16 @@ fn glass_look(t: &Theme, dark: bool, kind: GlassKind, material: GlassMaterial) -
         (GlassKind::Control, true) => 0.55,
         (GlassKind::Input, _) => 0.6,
     };
-    // A shade lighter than the page and the 3D view behind, so a panel floats over them (in
-    // light, a cool frost over the white).
+    // A shade darker than the page and the 3D view behind in dark; in light, a cool frost over
+    // the white.
     let base = if dark {
-        Color::srgb_u8(0x2a, 0x29, 0x25)
+        Color::srgb_u8(0x1d, 0x1d, 0x1c)
     } else {
         Color::WHITE
     };
-    // Raven's 0.55 in dark reads as an outline on our charcoal: a faint catch of light.
-    let mut rim = if dark { 0.2 } else { 0.85 };
+    // Raven's 0.55 in dark reads as an outline on our charcoal, and 0.2 still as a bright
+    // frame around every panel: a faint catch of light.
+    let mut rim = if dark { 0.09 } else { 0.85 };
     let mut tint = base.with_alpha(alpha);
     match material {
         GlassMaterial::Clear => {
@@ -205,13 +206,12 @@ fn sync_glass(
         let (tint, rim) = glass_look(&theme, dark, g.kind, g.material.unwrap_or(style.material));
         let white = |a: f32| Color::WHITE.with_alpha(a.clamp(0.0, 1.0));
         let border = if dark {
-            // Lit from the top left: bright there, dim across the middle, an echo at the far
-            // side.
-            BorderGradient::from(LinearGradient::to_bottom_right(vec![
-                ColorStop::new(white(rim), Val::Percent(0.0)),
-                ColorStop::new(white(rim * 0.22), Val::Percent(45.0)),
-                ColorStop::new(white(rim * 0.22), Val::Percent(70.0)),
-                ColorStop::new(white(rim * 0.5), Val::Percent(100.0)),
+            // A quiet line, the colour of the wallpaper's grid: a rim of light, even a faint
+            // one, reads as a bright frame around every panel.
+            let line = Color::srgb_u8(0x2e, 0x2b, 0x24);
+            BorderGradient::from(LinearGradient::to_bottom(vec![
+                ColorStop::new(line, Val::Percent(0.0)),
+                ColorStop::new(line, Val::Percent(100.0)),
             ]))
         } else {
             // A white rim vanishes on a pale page: light at the top edge over a soft dark
@@ -219,8 +219,8 @@ fn sync_glass(
             let ink = |a: f32| Color::srgba(0.11, 0.18, 0.28, a);
             BorderGradient::from(LinearGradient::to_bottom(vec![
                 ColorStop::new(white(0.95), Val::Percent(0.0)),
-                ColorStop::new(ink(0.12), Val::Percent(35.0)),
-                ColorStop::new(ink(0.2), Val::Percent(100.0)),
+                ColorStop::new(ink(0.09), Val::Percent(35.0)),
+                ColorStop::new(ink(0.14), Val::Percent(100.0)),
             ]))
         };
         let mut ec = commands.entity(e);
@@ -294,11 +294,11 @@ pub fn glow(t: &Theme) -> BoxShadow {
 /// The height of a page's controls (buttons, fields, toggles), so a row of them lines up.
 pub const CONTROL_HEIGHT: f32 = 32.0;
 /// Their corner radius.
-pub const CONTROL_RADIUS: f32 = 5.0;
+pub const CONTROL_RADIUS: f32 = 3.0;
 /// The height of a top bar's controls.
 pub const BAR_CONTROL_HEIGHT: f32 = 32.0;
 /// Their corner radius.
-pub const BAR_CONTROL_RADIUS: f32 = 5.0;
+pub const BAR_CONTROL_RADIUS: f32 = 3.0;
 
 /// A secondary control's colors: a soft fill with no outline, deeper when hovered, the
 /// accent's label when selected.

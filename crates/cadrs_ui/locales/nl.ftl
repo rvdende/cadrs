@@ -114,6 +114,52 @@ preferences-touch-hold = Aanraken en vasthouden
 preferences-touch-hold-note = Losgelaten zonder te bewegen is het een rechtermuisklik, die het menu opent. Gesleept is het overal de linkermuisknop: een selectiekader, een schuifregelaar, een verplaatst dialoogvenster.
 preferences-interface = Interface
 preferences-ui-scale = Schaal van de interface
+preferences-toolbar-rows = Rijen van de werkbalk
+preferences-toolbar-style = Stijl van de werkbalk
+preferences-toolbar-style-buttons = Alleen knoppen
+preferences-toolbar-style-labels = Knoppen met labels
+toolbar-tabs-create = Tabblad maken
+toolbar-tabs-delete = Tabblad verwijderen
+toolbar-tabs-reset = Werkbalk terugzetten naar standaard
+toolbar-tabs-new-name = Tabblad
+toolbar-tab-model = Model
+toolbar-tab-surface = Oppervlak
+toolbar-tab-insert = Invoegen
+toolbar-tab-sheet-metal = Plaatwerk
+toolbar-tab-weldments = Lasconstructies
+toolbar-tab-sketch-draw = Tekenen
+toolbar-tab-sketch-modify = Wijzigen
+toolbar-tab-sketch-constrain = Beperken
+toolbar-tab-sketch3d-curves = Krommen
+toolbar-tab-sketch3d-edit = Bewerken
+sketch3d-line = Lijn
+sketch3d-arc = Boog
+sketch3d-spline = Spline
+sketch3d-curve = Controlepuntkromme
+sketch3d-move = Verplaatsen
+sketch3d-rotate = Roteren
+sketch3d-scale = Schalen
+sketch3d-insert-point = Punt invoegen
+sketch3d-delete = Verwijderen
+sketch3d-pen = Kromme
+sketch3d-smooth = Vloeiend
+sketch3d-corner = Hoek
+toolbar-group-configure = Configureren
+toolbar-group-construct = Construeren
+toolbar-group-create = Maken
+toolbar-group-modify = Wijzigen
+toolbar-group-arrange = Schikken
+toolbar-group-sheet-metal = Plaatwerk
+toolbar-group-custom = Aangepast
+toolbar-group-insert = Invoegen
+toolbar-group-mates = Verbindingen
+toolbar-group-relations = Relaties
+toolbar-group-assemble = Samenstellen
+toolbar-group-inspect = Inspecteren
+toolbar-group-project = Projecteren
+toolbar-group-draw = Tekenen
+toolbar-tool-pattern = Patroon
+toolbar-tool-custom-feature = Aangepaste feature
 preferences-language = Taal
 preferences-display = Beeldscherm
 preferences-language-later = Sommige teksten veranderen pas als ze opnieuw worden geopend, of na een herstart.
@@ -146,6 +192,7 @@ ui-color-scheme-cycle = Kleurenschema: { $scheme } (klik voor { $next })
 
 ## crates/cadrs_ui/src/dock.rs
 ui-dock-hide-panel = Paneel verbergen
+ui-dock-show-panel = Paneel weergeven
 
 ## crates/cadrs_ui/src/document_browser.rs
 ui-document-browser-search = Zoeken of document-id plakken
@@ -641,7 +688,6 @@ shell-prefs-collab-note = Documenten worden peer-to-peer gedeeld, zonder server,
 
 ## crates/cadrs_app/src/document.rs
 shell-doc-workspaces = Werkruimten
-shell-doc-feature-list-toggle = Featurelijst weergeven of verbergen
 shell-doc-exploded-views = Explosieaanzichten
 shell-doc-named-positions = Benoemde posities
 shell-doc-section-view = Doorsnede
@@ -1202,6 +1248,7 @@ view-shortcut-right = Rechterzijaanzicht
 view-shortcut-top = Bovenaanzicht
 view-shortcut-bottom = Onderaanzicht
 view-shortcut-isometric = Isometrisch aanzicht
+view-shortcut-toolbar-tab = Werkbalktabblad 1 tot 9
 view-shortcut-top-or-bottom = Bovenaanzicht (Ctrl: onderaanzicht)
 view-shortcut-front-or-back = Vooraanzicht (Ctrl: achteraanzicht)
 view-shortcut-right-or-left = Rechterzijaanzicht (Ctrl: linkerzijaanzicht)
@@ -1238,6 +1285,7 @@ view-shortcut-note = Notitie
 view-shortcut-update-workspace = Bijwerken vanuit deze werkruimte
 view-shortcut-next-cell = Volgende/vorige tabelcel
 view-shortcut-no-inferencing = Vasthouden om automatische uitlijning uit te schakelen
+view-shortcut-new-folder = Geselecteerde features in een nieuwe map plaatsen
 
 ## crates/cadrs_app/src/sketch.rs
 sketch-tool-use = Gebruiken
@@ -1526,6 +1574,7 @@ model-sketch-3d-arc = Boog
 model-sketch-3d-circle = Cirkel
 model-sketch-3d-spline = Spline
 model-sketch-3d-bspline = B-spline
+model-sketch-3d-hint = Teken in de weergave: punten komen op het vlak dat naar u toe is gekeerd. Sleep punten, of druk op G, R of S om ze te verplaatsen, te roteren of te schalen, dan X, Y of Z en een getal. Typ = vóór het getal van een verplaatsing om naar die coördinaat te gaan (G Z = 860).
 model-wrap-emboss = Reliëf
 model-wrap-deboss = Verdiept
 model-wrap-scribe = Inkrassen

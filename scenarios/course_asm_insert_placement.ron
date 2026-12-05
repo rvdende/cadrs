@@ -17,7 +17,7 @@ Scenario(
         Click(ui("insert-tab")),
         WaitFor("create-assembly"),
         Click(ui("create-assembly")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Scroll(world(-5.2, -1.7), -3),
         Wait(20),
         Click(ui("insert")),

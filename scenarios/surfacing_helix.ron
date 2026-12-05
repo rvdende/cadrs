@@ -9,7 +9,7 @@ Scenario(
     steps: [
         WaitFor("document-shell"),
         Custom("sketch top circle 0 0 20"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("Shift+E"),
         WaitFor("extrude-dialog"),
         Click(xyz(0, 0, 0)),

@@ -11,7 +11,7 @@ Scenario(
         SetTimeout(60.0),
         Custom("sketch top rect 0 0 400 300"),
         Custom("sketch front chain 0 0 0 300"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Click(ui("frame")),
         WaitFor("frame-dialog"),

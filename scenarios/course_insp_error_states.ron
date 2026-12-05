@@ -28,7 +28,7 @@ Scenario(
         WaitFor("document-shell"),
         Custom("bracket"),
         Key("P"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(100.5, -8)),
         Wait(3),

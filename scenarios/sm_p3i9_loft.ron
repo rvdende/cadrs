@@ -17,7 +17,7 @@ Scenario(
     steps: [
         WaitFor("document-shell"),
         Custom("sm9 loft-profiles"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Click(ui("sheet-metal-model-caret")),
         Screenshot("01-menu-loft-enabled"),
         Click(ui("sheet-metal-menu-loft")),

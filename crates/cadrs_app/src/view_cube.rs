@@ -1591,7 +1591,7 @@ fn view_menu(st: ViewMenuState) -> cadrs_ui::Menu {
         .align_end()
         .min_width(222.0)
         .item_height(23.0)
-        .item(I::new("view-isometric", tr("view-menu-isometric")).shortcut("Shift+7"))
+        .item(I::new("view-isometric", tr("view-menu-isometric")).shortcut("Numpad 0"))
         .item(I::new("view-dimetric", tr("view-menu-dimetric")))
         .item(I::new("view-trimetric", tr("view-menu-trimetric")))
         .separator()

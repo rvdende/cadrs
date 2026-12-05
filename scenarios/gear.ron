@@ -8,7 +8,7 @@ Scenario(
         WaitFor("document-shell"),
         SetTimeout(60.0),
         Custom("sketch top circle 0 0 22"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("Shift+E"),
         WaitFor("extrude-dialog"),
         Click(xyz(0, 0, 0)),

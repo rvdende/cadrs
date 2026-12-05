@@ -114,6 +114,52 @@ preferences-touch-hold = Mantener pulsado
 preferences-touch-hold-note = Al levantar sin mover, es un clic derecho, que abre el menú. Al arrastrar, es el botón izquierdo del ratón en cualquier lugar: un cuadro de selección, un control deslizante, un diálogo que se mueve.
 preferences-interface = Interfaz
 preferences-ui-scale = Escala de la interfaz
+preferences-toolbar-rows = Filas de la barra de herramientas
+preferences-toolbar-style = Estilo de la barra de herramientas
+preferences-toolbar-style-buttons = Solo botones
+preferences-toolbar-style-labels = Botones con etiquetas
+toolbar-tabs-create = Crear pestaña
+toolbar-tabs-delete = Eliminar pestaña
+toolbar-tabs-reset = Restablecer la barra de herramientas
+toolbar-tabs-new-name = Pestaña
+toolbar-tab-model = Modelo
+toolbar-tab-surface = Superficie
+toolbar-tab-insert = Insertar
+toolbar-tab-sheet-metal = Chapa metálica
+toolbar-tab-weldments = Soldaduras
+toolbar-tab-sketch-draw = Dibujar
+toolbar-tab-sketch-modify = Modificar
+toolbar-tab-sketch-constrain = Restringir
+toolbar-tab-sketch3d-curves = Curvas
+toolbar-tab-sketch3d-edit = Editar
+sketch3d-line = Línea
+sketch3d-arc = Arco
+sketch3d-spline = Spline
+sketch3d-curve = Curva por puntos de control
+sketch3d-move = Mover
+sketch3d-rotate = Girar
+sketch3d-scale = Escalar
+sketch3d-insert-point = Insertar punto
+sketch3d-delete = Eliminar
+sketch3d-pen = Curva
+sketch3d-smooth = Suavizar
+sketch3d-corner = Esquina
+toolbar-group-configure = Configurar
+toolbar-group-construct = Construir
+toolbar-group-create = Crear
+toolbar-group-modify = Modificar
+toolbar-group-arrange = Organizar
+toolbar-group-sheet-metal = Chapa metálica
+toolbar-group-custom = Personalizado
+toolbar-group-insert = Insertar
+toolbar-group-mates = Relaciones de posición
+toolbar-group-relations = Relaciones
+toolbar-group-assemble = Ensamblar
+toolbar-group-inspect = Inspeccionar
+toolbar-group-project = Proyectar
+toolbar-group-draw = Dibujar
+toolbar-tool-pattern = Patrón
+toolbar-tool-custom-feature = Operación personalizada
 preferences-language = Idioma
 preferences-display = Pantalla
 preferences-language-later = Algunos textos cambian cuando se vuelven a abrir o tras reiniciar.
@@ -146,6 +192,7 @@ ui-color-scheme-cycle = Esquema de color: { $scheme } (clic para { $next })
 
 ## crates/cadrs_ui/src/dock.rs
 ui-dock-hide-panel = Ocultar panel
+ui-dock-show-panel = Mostrar panel
 
 ## crates/cadrs_ui/src/document_browser.rs
 ui-document-browser-search = Buscar o pegar el ID de un documento
@@ -641,7 +688,6 @@ shell-prefs-collab-note = Los documentos se comparten entre pares, sin servidor,
 
 ## crates/cadrs_app/src/document.rs
 shell-doc-workspaces = Espacios de trabajo
-shell-doc-feature-list-toggle = Mostrar u ocultar la lista de operaciones
 shell-doc-exploded-views = Vistas explosionadas
 shell-doc-named-positions = Posiciones con nombre
 shell-doc-section-view = Vista de sección
@@ -1202,6 +1248,7 @@ view-shortcut-right = Vista derecha
 view-shortcut-top = Vista superior
 view-shortcut-bottom = Vista inferior
 view-shortcut-isometric = Vista isométrica
+view-shortcut-toolbar-tab = Pestaña 1 a 9 de la barra de herramientas
 view-shortcut-top-or-bottom = Vista superior (Ctrl: inferior)
 view-shortcut-front-or-back = Vista frontal (Ctrl: posterior)
 view-shortcut-right-or-left = Vista derecha (Ctrl: izquierda)
@@ -1238,6 +1285,7 @@ view-shortcut-note = Nota
 view-shortcut-update-workspace = Actualizar desde este espacio de trabajo
 view-shortcut-next-cell = Celda siguiente / anterior de la tabla
 view-shortcut-no-inferencing = Mantener pulsado para desactivar la inferencia
+view-shortcut-new-folder = Poner las operaciones seleccionadas en una carpeta nueva
 
 ## crates/cadrs_app/src/sketch.rs
 sketch-tool-use = Usar
@@ -1526,6 +1574,7 @@ model-sketch-3d-arc = Arco
 model-sketch-3d-circle = Círculo
 model-sketch-3d-spline = Spline
 model-sketch-3d-bspline = B-spline
+model-sketch-3d-hint = Dibuje en la vista: los puntos caen en el plano que mira hacia usted. Arrastre puntos, o pulse G, R o S para moverlos, girarlos o escalarlos, y luego X, Y o Z y un número. Escriba = antes del número de un movimiento para ir a esa coordenada (G Z = 860).
 model-wrap-emboss = Relieve
 model-wrap-deboss = Bajorrelieve
 model-wrap-scribe = Trazar

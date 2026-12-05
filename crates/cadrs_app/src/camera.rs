@@ -143,7 +143,7 @@ impl RenderMode {
     }
 }
 
-/// The standard orientations (view ball knobs, Shift+1…7).
+/// The standard orientations (view ball knobs, the numpad).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StandardView {
     Front,

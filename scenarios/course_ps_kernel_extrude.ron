@@ -38,7 +38,7 @@ Scenario(
         ClickWorld(62, 15),
         Key("Escape"),
         Click(ui("sketch-dialog-accept")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("Shift+E"),
         WaitFor("extrude-dialog"),
         Click(xyz(20, 15, 0)),
@@ -68,7 +68,7 @@ Scenario(
         Key("Enter"),
         Key("Escape"),
         Click(ui("sketch-dialog-accept")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("Shift+E"),
         WaitFor("extrude-dialog"),
         Click(xyz(20, 15, 25)),
@@ -79,7 +79,8 @@ Scenario(
         // PS11.1: delete the circle Extrude 2 extrudes.
         DoubleClick(ui("feature-sketch-2")),
         WaitFor("sketch-dialog"),
-        ClickWorld(25, 15),
+        // (The circle's top: a click on its seam, at (25, 15), can pick the face behind.)
+        ClickWorld(20, 20),
         Key("Delete"),
         Click(ui("sketch-dialog-accept")),
         Hover(world(27.51, 11.19)),

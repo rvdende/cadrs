@@ -180,7 +180,7 @@ Scenario(
         Screenshot("03-sketch-fully-defined"),
         Click(ui("sketch-dialog-accept")),
         // Step 3: Extrude 1, New, Blind 40.
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Key("Shift+E"),
         WaitFor("extrude-dialog"),
@@ -229,7 +229,9 @@ Scenario(
         // Hub ring (Ø70 less the Ø35 bore and the keyway), the right web and eye ring 40 mm,
         // the left web and eye ring 25 mm, the webs between the circles' outer tangents.
         ExpectValue("parts", 1),
-        ExpectNear("volume Part 1", 368749.705, 0.01),
+        // (To 1 mm³: the sketch is solved from where its points were drawn, to the solver's
+        // tolerance, and a view of another size draws them elsewhere.)
+        ExpectNear("volume Part 1", 368749.705, 1.0),
         // Step 5: Parts list → right-click → Rename.
         RightClick(ui("part-row-part-1")),
         WaitFor("part-rename"),

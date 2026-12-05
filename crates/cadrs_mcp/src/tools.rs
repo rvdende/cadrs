@@ -331,7 +331,7 @@ pub struct SetPreferences {
     pub scroll_device: Option<String>,
 }
 
-/// Renames a part and/or sets its colour.
+/// Renames a part, sets its colour, hides or shows it.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SetPart {
     /// The part's current name ("Part 3"), as get_document lists it.
@@ -345,6 +345,12 @@ pub struct SetPart {
     /// Its opacity, 0-255 (255: opaque, the default); with `color`.
     #[serde(default)]
     pub alpha: Option<u8>,
+    /// Faces of the part to colour instead of all of it: their `ref`s as list_faces gives them.
+    #[serde(default)]
+    pub faces: Option<Vec<serde_json::Value>>,
+    /// Hide it (true) or show it again (false), as its eye in the parts list does.
+    #[serde(default)]
+    pub hidden: Option<bool>,
     /// The Part Studio tab's name; omitted: the active tab.
     #[serde(default)]
     pub part_studio: Option<String>,

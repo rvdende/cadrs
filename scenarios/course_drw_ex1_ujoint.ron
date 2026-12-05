@@ -35,7 +35,7 @@ Scenario(
     steps: [
         WaitFor("document-shell"),
         Custom("ujoint-flange"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(ui("view-cube-image")),
         Wait(3),

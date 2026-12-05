@@ -2160,6 +2160,10 @@ impl Kernel for NativeKernel {
         super::surfacing::fill(self, spec)
     }
 
+    fn curve_patches(&mut self, spec: &CurvePatchesSpec) -> Result<OpResult> {
+        super::surfacing::curve_patches(self, spec)
+    }
+
     fn sew_sheets(&mut self, bodies: &[BodyId], tol: f64) -> Result<OpResult> {
         super::surfacing::sew_sheets(self, bodies, tol)
     }

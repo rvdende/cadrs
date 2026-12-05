@@ -15,7 +15,7 @@ Scenario(
     steps: [
         WaitFor("document-shell"),
         Custom("with-hole"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         RightClick(ui("feature-extrude-1")),
         WaitFor("feature-context-menu"),

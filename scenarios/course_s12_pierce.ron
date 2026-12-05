@@ -47,7 +47,7 @@ Scenario(
         KeyUp("Shift"),
         Key("Escape"),
         Key("Escape"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Hover(world(130.1, 8.7)),
         Wait(3),
         Screenshot("01-lines-on-front-box-across-it"),

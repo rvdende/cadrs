@@ -146,7 +146,7 @@ Scenario(
         Wait(3),
         Screenshot("16-named-view-saved"),
         Click(ui_at("feature-scroll", 0.51, 0.82)),
-        Key("Shift+5"),
+        Key("Numpad7"),
         Key("F"),
         Click(ui("render-mode")),
         WaitFor("view-menu"),

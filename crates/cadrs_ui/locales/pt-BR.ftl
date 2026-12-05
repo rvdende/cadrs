@@ -114,6 +114,52 @@ preferences-touch-hold = Tocar e segurar
 preferences-touch-hold-note = Solto sem mover, é um clique com o botão direito, que abre o menu. Arrastado, é o botão esquerdo do mouse em qualquer lugar: uma caixa de seleção, um controle deslizante, uma caixa de diálogo movida.
 preferences-interface = Interface
 preferences-ui-scale = Escala da interface
+preferences-toolbar-rows = Linhas da barra de ferramentas
+preferences-toolbar-style = Estilo da barra de ferramentas
+preferences-toolbar-style-buttons = Somente botões
+preferences-toolbar-style-labels = Botões com rótulos
+toolbar-tabs-create = Criar aba
+toolbar-tabs-delete = Excluir aba
+toolbar-tabs-reset = Redefinir a barra de ferramentas
+toolbar-tabs-new-name = Aba
+toolbar-tab-model = Modelo
+toolbar-tab-surface = Superfície
+toolbar-tab-insert = Inserir
+toolbar-tab-sheet-metal = Chapa metálica
+toolbar-tab-weldments = Soldagens
+toolbar-tab-sketch-draw = Desenhar
+toolbar-tab-sketch-modify = Modificar
+toolbar-tab-sketch-constrain = Restringir
+toolbar-tab-sketch3d-curves = Curvas
+toolbar-tab-sketch3d-edit = Editar
+sketch3d-line = Linha
+sketch3d-arc = Arco
+sketch3d-spline = Spline
+sketch3d-curve = Curva por pontos de controle
+sketch3d-move = Mover
+sketch3d-rotate = Girar
+sketch3d-scale = Escalar
+sketch3d-insert-point = Inserir ponto
+sketch3d-delete = Excluir
+sketch3d-pen = Curva
+sketch3d-smooth = Suave
+sketch3d-corner = Canto
+toolbar-group-configure = Configurar
+toolbar-group-construct = Construir
+toolbar-group-create = Criar
+toolbar-group-modify = Modificar
+toolbar-group-arrange = Organizar
+toolbar-group-sheet-metal = Chapa metálica
+toolbar-group-custom = Personalizado
+toolbar-group-insert = Inserir
+toolbar-group-mates = Posicionamentos
+toolbar-group-relations = Relações
+toolbar-group-assemble = Montar
+toolbar-group-inspect = Inspecionar
+toolbar-group-project = Projetar
+toolbar-group-draw = Desenhar
+toolbar-tool-pattern = Padrão
+toolbar-tool-custom-feature = Recurso personalizado
 preferences-language = Idioma
 preferences-display = Tela
 preferences-language-later = Alguns textos mudam quando forem abertos novamente ou após reiniciar.
@@ -146,6 +192,7 @@ ui-color-scheme-cycle = Esquema de cores: { $scheme } (clique para { $next })
 
 ## crates/cadrs_ui/src/dock.rs
 ui-dock-hide-panel = Ocultar painel
+ui-dock-show-panel = Mostrar painel
 
 ## crates/cadrs_ui/src/document_browser.rs
 ui-document-browser-search = Pesquisar ou colar o ID do documento
@@ -641,7 +688,6 @@ shell-prefs-collab-note = Os documentos são compartilhados ponto a ponto, sem s
 
 ## crates/cadrs_app/src/document.rs
 shell-doc-workspaces = Espaços de trabalho
-shell-doc-feature-list-toggle = Mostrar ou ocultar a lista de recursos
 shell-doc-exploded-views = Vistas explodidas
 shell-doc-named-positions = Posições nomeadas
 shell-doc-section-view = Vista de corte
@@ -1202,6 +1248,7 @@ view-shortcut-right = Vista direita
 view-shortcut-top = Vista superior
 view-shortcut-bottom = Vista inferior
 view-shortcut-isometric = Vista isométrica
+view-shortcut-toolbar-tab = Aba 1 a 9 da barra de ferramentas
 view-shortcut-top-or-bottom = Vista superior (Ctrl: inferior)
 view-shortcut-front-or-back = Vista frontal (Ctrl: posterior)
 view-shortcut-right-or-left = Vista direita (Ctrl: esquerda)
@@ -1238,6 +1285,7 @@ view-shortcut-note = Nota
 view-shortcut-update-workspace = Atualizar a partir deste espaço de trabalho
 view-shortcut-next-cell = Célula seguinte / anterior da tabela
 view-shortcut-no-inferencing = Segure para desativar a inferência
+view-shortcut-new-folder = Colocar os recursos selecionados em uma nova pasta
 
 ## crates/cadrs_app/src/sketch.rs
 sketch-tool-use = Usar
@@ -1526,6 +1574,7 @@ model-sketch-3d-arc = Arco
 model-sketch-3d-circle = Círculo
 model-sketch-3d-spline = Spline
 model-sketch-3d-bspline = B-spline
+model-sketch-3d-hint = Desenhe na vista: os pontos caem no plano voltado para você. Arraste pontos, ou pressione G, R ou S para movê-los, girá-los ou escalá-los, depois X, Y ou Z e um número. Digite = antes do número de um movimento para ir até essa coordenada (G Z = 860).
 model-wrap-emboss = Relevo
 model-wrap-deboss = Baixo-relevo
 model-wrap-scribe = Riscar

@@ -11,7 +11,7 @@ Scenario(
         WaitFor("document-shell"),
         ExpectValue("tools-without-detail", 0.0),
         // The buttons whose menu opens under the pointer: each item of the menu has the card.
-        Hover(ui("edge-tool")),
+        Hover(ui("pattern")),
         Wait(8),
         ExpectValue("tools-without-detail", 0.0),
         Hover(ui("document-name")),

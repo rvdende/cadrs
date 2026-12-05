@@ -36,7 +36,7 @@ Scenario(
         WaitFor("asm-zoom-selection"),
         Click(ui("asm-zoom-selection")),
         Key("Escape"),
-        Click(world(-191.9, 269.45)),
+        Key("Escape"),
         // The six hole edges (their outer points on the plate's top face, z 6.625 in).
         Click(xyz(17.348, 0.0, 168.275)),
         Click(xyz(8.674, 15.024, 168.275)),
@@ -79,7 +79,7 @@ Scenario(
         Wait(3),
         Screenshot("05-a19.8-standard-content-rows"),
         // Auto-size from a rod (A19.2), then stacking (A19.7), with the rods shown.
-        Click(world(-191.9, 269.45)),
+        Key("Escape"),
         Key("F"),
         Scroll(xyz(0.0, 0.0, 165.1), 3),
         Wait(20),

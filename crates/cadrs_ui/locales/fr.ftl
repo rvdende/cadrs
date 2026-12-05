@@ -114,6 +114,52 @@ preferences-touch-hold = Appui prolongé
 preferences-touch-hold-note = Relevé sans bouger, c'est un clic droit, qui ouvre le menu. Glissé, c'est le bouton gauche de la souris partout : un cadre de sélection, un curseur, une boîte de dialogue déplacée.
 preferences-interface = Interface
 preferences-ui-scale = Taille de l'interface
+preferences-toolbar-rows = Rangées de la barre d'outils
+preferences-toolbar-style = Style de la barre d'outils
+preferences-toolbar-style-buttons = Boutons seuls
+preferences-toolbar-style-labels = Boutons avec libellés
+toolbar-tabs-create = Créer un onglet
+toolbar-tabs-delete = Supprimer l’onglet
+toolbar-tabs-reset = Réinitialiser la barre d’outils
+toolbar-tabs-new-name = Onglet
+toolbar-tab-model = Modèle
+toolbar-tab-surface = Surface
+toolbar-tab-insert = Insérer
+toolbar-tab-sheet-metal = Tôlerie
+toolbar-tab-weldments = Mécano-soudure
+toolbar-tab-sketch-draw = Dessiner
+toolbar-tab-sketch-modify = Modifier
+toolbar-tab-sketch-constrain = Contraindre
+toolbar-tab-sketch3d-curves = Courbes
+toolbar-tab-sketch3d-edit = Éditer
+sketch3d-line = Ligne
+sketch3d-arc = Arc
+sketch3d-spline = Spline
+sketch3d-curve = Courbe par points de contrôle
+sketch3d-move = Déplacer
+sketch3d-rotate = Pivoter
+sketch3d-scale = Mettre à l’échelle
+sketch3d-insert-point = Insérer un point
+sketch3d-delete = Supprimer
+sketch3d-pen = Courbe
+sketch3d-smooth = Lisse
+sketch3d-corner = Angle
+toolbar-group-configure = Configurer
+toolbar-group-construct = Construire
+toolbar-group-create = Créer
+toolbar-group-modify = Modifier
+toolbar-group-arrange = Organiser
+toolbar-group-sheet-metal = Tôlerie
+toolbar-group-custom = Personnalisé
+toolbar-group-insert = Insérer
+toolbar-group-mates = Liaisons
+toolbar-group-relations = Relations
+toolbar-group-assemble = Assembler
+toolbar-group-inspect = Inspecter
+toolbar-group-project = Projeter
+toolbar-group-draw = Dessiner
+toolbar-tool-pattern = Répétition
+toolbar-tool-custom-feature = Fonction personnalisée
 preferences-language = Langue
 preferences-display = Affichage
 preferences-language-later = Certains textes changent à leur prochaine ouverture ou après un redémarrage.
@@ -146,6 +192,7 @@ ui-color-scheme-cycle = Thème : { $scheme } (cliquer pour { $next })
 
 ## crates/cadrs_ui/src/dock.rs
 ui-dock-hide-panel = Masquer le panneau
+ui-dock-show-panel = Afficher le panneau
 
 ## crates/cadrs_ui/src/document_browser.rs
 ui-document-browser-search = Rechercher ou coller un identifiant de document
@@ -641,7 +688,6 @@ shell-prefs-collab-note = Les documents sont partagés de pair à pair, sans ser
 
 ## crates/cadrs_app/src/document.rs
 shell-doc-workspaces = Espaces de travail
-shell-doc-feature-list-toggle = Afficher ou masquer la liste des fonctions
 shell-doc-exploded-views = Vues éclatées
 shell-doc-named-positions = Positions nommées
 shell-doc-section-view = Vue en coupe
@@ -1202,6 +1248,7 @@ view-shortcut-right = Vue de droite
 view-shortcut-top = Vue de dessus
 view-shortcut-bottom = Vue de dessous
 view-shortcut-isometric = Vue isométrique
+view-shortcut-toolbar-tab = Onglet 1 à 9 de la barre d’outils
 view-shortcut-top-or-bottom = Vue de dessus (Ctrl : dessous)
 view-shortcut-front-or-back = Vue de face (Ctrl : arrière)
 view-shortcut-right-or-left = Vue de droite (Ctrl : gauche)
@@ -1238,6 +1285,7 @@ view-shortcut-note = Note
 view-shortcut-update-workspace = Mettre à jour depuis cet espace de travail
 view-shortcut-next-cell = Cellule de tableau suivante / précédente
 view-shortcut-no-inferencing = Maintenir pour désactiver les inférences
+view-shortcut-new-folder = Placer les fonctions sélectionnées dans un nouveau dossier
 
 ## crates/cadrs_app/src/sketch.rs
 sketch-tool-use = Utiliser
@@ -1526,6 +1574,7 @@ model-sketch-3d-arc = Arc
 model-sketch-3d-circle = Cercle
 model-sketch-3d-spline = Spline
 model-sketch-3d-bspline = B-spline
+model-sketch-3d-hint = Dessinez dans la vue : les points se posent sur le plan qui vous fait face. Faites glisser des points, ou appuyez sur G, R ou S pour les déplacer, les pivoter ou les mettre à l’échelle, puis X, Y ou Z et un nombre. Tapez = avant le nombre d’un déplacement pour aller à cette coordonnée (G Z = 860).
 model-wrap-emboss = Bossage
 model-wrap-deboss = Creux
 model-wrap-scribe = Tracé

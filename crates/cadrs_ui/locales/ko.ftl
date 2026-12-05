@@ -114,6 +114,52 @@ preferences-touch-hold = 길게 누르기
 preferences-touch-hold-note = 움직이지 않고 떼면 오른쪽 클릭이 되어 메뉴가 열립니다. 드래그하면 어디서나 마우스 왼쪽 버튼이 됩니다. 상자 선택, 슬라이더, 대화 상자 이동 등입니다.
 preferences-interface = 인터페이스
 preferences-ui-scale = 인터페이스 배율
+preferences-toolbar-rows = 도구 모음 행 수
+preferences-toolbar-style = 도구 모음 스타일
+preferences-toolbar-style-buttons = 버튼만
+preferences-toolbar-style-labels = 레이블이 있는 버튼
+toolbar-tabs-create = 탭 만들기
+toolbar-tabs-delete = 탭 삭제
+toolbar-tabs-reset = 도구 모음을 기본값으로 재설정
+toolbar-tabs-new-name = 탭
+toolbar-tab-model = 모델
+toolbar-tab-surface = 곡면
+toolbar-tab-insert = 삽입
+toolbar-tab-sheet-metal = 판금
+toolbar-tab-weldments = 용접 구조물
+toolbar-tab-sketch-draw = 그리기
+toolbar-tab-sketch-modify = 수정
+toolbar-tab-sketch-constrain = 구속
+toolbar-tab-sketch3d-curves = 곡선
+toolbar-tab-sketch3d-edit = 편집
+sketch3d-line = 선
+sketch3d-arc = 호
+sketch3d-spline = 스플라인
+sketch3d-curve = 제어점 곡선
+sketch3d-move = 이동
+sketch3d-rotate = 회전
+sketch3d-scale = 배율
+sketch3d-insert-point = 점 삽입
+sketch3d-delete = 삭제
+sketch3d-pen = 커브
+sketch3d-smooth = 부드럽게
+sketch3d-corner = 모서리
+toolbar-group-configure = 구성
+toolbar-group-construct = 작성
+toolbar-group-create = 생성
+toolbar-group-modify = 수정
+toolbar-group-arrange = 배치
+toolbar-group-sheet-metal = 판금
+toolbar-group-custom = 사용자 지정
+toolbar-group-insert = 삽입
+toolbar-group-mates = 메이트
+toolbar-group-relations = 관계
+toolbar-group-assemble = 조립
+toolbar-group-inspect = 검사
+toolbar-group-project = 투영
+toolbar-group-draw = 그리기
+toolbar-tool-pattern = 패턴
+toolbar-tool-custom-feature = 사용자 지정 피처
 preferences-language = 언어
 preferences-display = 디스플레이
 preferences-language-later = 일부 텍스트는 다시 열거나 다시 시작한 후에 바뀝니다.
@@ -146,6 +192,7 @@ ui-color-scheme-cycle = 색 구성표: { $scheme } (클릭하면 { $next })
 
 ## crates/cadrs_ui/src/dock.rs
 ui-dock-hide-panel = 패널 숨기기
+ui-dock-show-panel = 패널 표시
 
 ## crates/cadrs_ui/src/document_browser.rs
 ui-document-browser-search = 검색 또는 문서 ID 붙여넣기
@@ -641,7 +688,6 @@ shell-prefs-collab-note = 문서는 서버 없이 iroh 릴레이를 거쳐 P2P�
 
 ## crates/cadrs_app/src/document.rs
 shell-doc-workspaces = 작업 공간
-shell-doc-feature-list-toggle = 피처 목록 표시/숨기기
 shell-doc-exploded-views = 분해도
 shell-doc-named-positions = 이름 지정 위치
 shell-doc-section-view = 단면도
@@ -1202,6 +1248,7 @@ view-shortcut-right = 우측면 보기
 view-shortcut-top = 윗면 보기
 view-shortcut-bottom = 아랫면 보기
 view-shortcut-isometric = 등각 보기
+view-shortcut-toolbar-tab = 도구 모음 탭 1~9
 view-shortcut-top-or-bottom = 윗면 보기 (Ctrl: 아랫면)
 view-shortcut-front-or-back = 정면 보기 (Ctrl: 후면)
 view-shortcut-right-or-left = 우측면 보기 (Ctrl: 좌측면)
@@ -1238,6 +1285,7 @@ view-shortcut-note = 노트
 view-shortcut-update-workspace = 이 작업 공간에서 업데이트
 view-shortcut-next-cell = 다음/이전 표 셀
 view-shortcut-no-inferencing = 누르고 있으면 추론 끄기
+view-shortcut-new-folder = 선택한 피처를 새 폴더에 넣기
 
 ## crates/cadrs_app/src/sketch.rs
 sketch-tool-use = 사용
@@ -1526,6 +1574,7 @@ model-sketch-3d-arc = 호
 model-sketch-3d-circle = 원
 model-sketch-3d-spline = 스플라인
 model-sketch-3d-bspline = B-스플라인
+model-sketch-3d-hint = 뷰에서 그립니다. 점은 사용자를 향한 평면에 놓입니다. 점을 끌거나 G, R, S를 눌러 이동, 회전, 배율 조정한 다음 X, Y, Z와 숫자를 입력하세요. 이동 숫자 앞에 = 를 입력하면 그 좌표로 이동합니다(G Z = 860).
 model-wrap-emboss = 엠보스
 model-wrap-deboss = 디보스
 model-wrap-scribe = 스크라이브

@@ -6,7 +6,7 @@ Scenario(
     steps: [
         WaitFor("document-shell"),
         Custom("sketch top rect 0 0 60 40"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("Shift+E"),
         WaitFor("extrude-dialog"),
         Click(ui("extrude-body-type-1")),
@@ -34,7 +34,7 @@ Scenario(
         Click(xyz(30, 40, 0)),
         Click(xyz(0, 20, 0)),
         Click(ui("fill-dialog-accept")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         ExpectValue("parts", 3),
         Click(ui("thicken")),
         Hover(ui("surfacing-menu-enclose")),
@@ -51,7 +51,7 @@ Scenario(
         // The bottom fill, from below.
         Custom("view 35 -32"),
         Click(xyz(30, 20, 0)),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Hover(world(148, -18)),
         Wait(3),
         Screenshot("03-three-surfaces-enclose"),

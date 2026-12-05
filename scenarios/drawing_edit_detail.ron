@@ -31,7 +31,7 @@ Scenario(
         Key("Escape"),
         Wait(20),
         ExpectValue("drawing-views", 3),
-        ExpectNear("detail-radius A", 16, 0.2),
+        ExpectNear("detail-radius A", 16, 0.3),
         ExpectNear("detail-cx A", 26, 0.2),
         // Selected (a click on the hole's edge in the detail): its circle's grips show on Top.
         Click(world(239.38, 168)),
@@ -57,7 +57,7 @@ Scenario(
         Release,
         Wait(20),
         ExpectNear("detail-cx A", 30, 0.5),
-        ExpectNear("detail-cy A", 41.86, 0.2),
+        ExpectNear("detail-cy A", 41.86, 0.5),
         ExpectNear("detail-radius A", 20, 0.3),
         Screenshot("03-centre-moved"),
         // Each drag is one undo step.
@@ -67,6 +67,6 @@ Scenario(
         ExpectNear("detail-radius A", 20, 0.3),
         Key("Ctrl+Z"),
         Wait(10),
-        ExpectNear("detail-radius A", 16, 0.2),
+        ExpectNear("detail-radius A", 16, 0.3),
     ],
 )

@@ -32,7 +32,7 @@ Scenario(
     steps: [
         WaitFor("document-shell"),
         Custom("control-arm add"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Click(ui("part-row-part-1")),
         Click(ui("view-mass")),

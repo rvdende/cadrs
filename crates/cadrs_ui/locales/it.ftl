@@ -114,6 +114,52 @@ preferences-touch-hold = Tocco prolungato
 preferences-touch-hold-note = Sollevato senza muoversi, è un clic destro, che apre il menu. Trascinato, è il pulsante sinistro del mouse ovunque: un riquadro di selezione, un cursore, una finestra di dialogo spostata.
 preferences-interface = Interfaccia
 preferences-ui-scale = Scala dell'interfaccia
+preferences-toolbar-rows = Righe della barra degli strumenti
+preferences-toolbar-style = Stile della barra degli strumenti
+preferences-toolbar-style-buttons = Solo pulsanti
+preferences-toolbar-style-labels = Pulsanti con etichette
+toolbar-tabs-create = Crea scheda
+toolbar-tabs-delete = Elimina scheda
+toolbar-tabs-reset = Ripristina la barra degli strumenti
+toolbar-tabs-new-name = Scheda
+toolbar-tab-model = Modello
+toolbar-tab-surface = Superficie
+toolbar-tab-insert = Inserisci
+toolbar-tab-sheet-metal = Lamiera
+toolbar-tab-weldments = Saldature
+toolbar-tab-sketch-draw = Disegna
+toolbar-tab-sketch-modify = Modifica
+toolbar-tab-sketch-constrain = Vincola
+toolbar-tab-sketch3d-curves = Curve
+toolbar-tab-sketch3d-edit = Modifica punti
+sketch3d-line = Linea
+sketch3d-arc = Arco
+sketch3d-spline = Spline
+sketch3d-curve = Curva per punti di controllo
+sketch3d-move = Sposta
+sketch3d-rotate = Ruota
+sketch3d-scale = Scala
+sketch3d-insert-point = Inserisci punto
+sketch3d-delete = Elimina
+sketch3d-pen = Curva
+sketch3d-smooth = Liscio
+sketch3d-corner = Angolo
+toolbar-group-configure = Configura
+toolbar-group-construct = Costruisci
+toolbar-group-create = Crea
+toolbar-group-modify = Modifica
+toolbar-group-arrange = Disponi
+toolbar-group-sheet-metal = Lamiera
+toolbar-group-custom = Personalizzato
+toolbar-group-insert = Inserisci
+toolbar-group-mates = Accoppiamenti
+toolbar-group-relations = Relazioni
+toolbar-group-assemble = Assembla
+toolbar-group-inspect = Ispeziona
+toolbar-group-project = Proietta
+toolbar-group-draw = Disegna
+toolbar-tool-pattern = Serie
+toolbar-tool-custom-feature = Funzione personalizzata
 preferences-language = Lingua
 preferences-display = Schermo
 preferences-language-later = Alcuni testi cambiano alla prossima apertura o dopo un riavvio.
@@ -146,6 +192,7 @@ ui-color-scheme-cycle = Schema colori: { $scheme } (clic per { $next })
 
 ## crates/cadrs_ui/src/dock.rs
 ui-dock-hide-panel = Nascondi pannello
+ui-dock-show-panel = Mostra pannello
 
 ## crates/cadrs_ui/src/document_browser.rs
 ui-document-browser-search = Cerca o incolla l'ID del documento
@@ -641,7 +688,6 @@ shell-prefs-collab-note = I documenti sono condivisi peer to peer, senza server,
 
 ## crates/cadrs_app/src/document.rs
 shell-doc-workspaces = Aree di lavoro
-shell-doc-feature-list-toggle = Mostra o nascondi l'elenco delle feature
 shell-doc-exploded-views = Viste esplose
 shell-doc-named-positions = Posizioni con nome
 shell-doc-section-view = Vista in sezione
@@ -1202,6 +1248,7 @@ view-shortcut-right = Vista destra
 view-shortcut-top = Vista superiore
 view-shortcut-bottom = Vista inferiore
 view-shortcut-isometric = Vista isometrica
+view-shortcut-toolbar-tab = Scheda della barra degli strumenti da 1 a 9
 view-shortcut-top-or-bottom = Vista superiore (Ctrl: inferiore)
 view-shortcut-front-or-back = Vista frontale (Ctrl: posteriore)
 view-shortcut-right-or-left = Vista destra (Ctrl: sinistra)
@@ -1238,6 +1285,7 @@ view-shortcut-note = Nota
 view-shortcut-update-workspace = Aggiorna da questa area di lavoro
 view-shortcut-next-cell = Cella successiva / precedente della tabella
 view-shortcut-no-inferencing = Tenere premuto per disattivare le inferenze
+view-shortcut-new-folder = Metti le feature selezionate in una nuova cartella
 
 ## crates/cadrs_app/src/sketch.rs
 sketch-tool-use = Usa
@@ -1526,6 +1574,7 @@ model-sketch-3d-arc = Arco
 model-sketch-3d-circle = Cerchio
 model-sketch-3d-spline = Spline
 model-sketch-3d-bspline = B-spline
+model-sketch-3d-hint = Disegna nella vista: i punti cadono sul piano rivolto verso di te. Trascina i punti, oppure premi G, R o S per spostarli, ruotarli o scalarli, poi X, Y o Z e un numero. Digita = prima del numero di uno spostamento per andare a quella coordinata (G Z = 860).
 model-wrap-emboss = Rilievo
 model-wrap-deboss = Incavo
 model-wrap-scribe = Traccia

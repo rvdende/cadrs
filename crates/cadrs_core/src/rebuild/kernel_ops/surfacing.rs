@@ -417,10 +417,11 @@ impl Rebuilder {
         let mut next = (**state).clone();
         next.curves
             .insert(id, crate::surfacing::CurveGeom::Bspline(x.pieces()));
-        Ok(Output {
-            state: Arc::new(next),
+        let state = Arc::new(next);
+        let curves_only = |warning: Option<String>| Output {
+            state: state.clone(),
             error: None,
-            warning: None,
+            warning,
             contacts: None,
             owned: Vec::new(),
             stage: None,
@@ -428,7 +429,45 @@ impl Rebuilder {
             arrows: Vec::new(),
             dots: None,
             uses: Vec::new(),
-        })
+        };
+        if !x.surfaces {
+            return Ok(curves_only(None));
+        }
+        let (grids, patches) = x.surfaces();
+        if grids.is_empty() && patches.is_empty() {
+            return Ok(curves_only(None));
+        }
+        // The grids' and loops' surfaces, one sheet where they share sides; a grid that fails
+        // is filled a cell at a time, and the curves stay if that fails too.
+        let op = id.0;
+        let spec = |grids, patches| cadrs_kernel::CurvePatchesSpec {
+            patches,
+            grids,
+            tolerance: 1e-4,
+            source: op.as_u128() as u64,
+        };
+        let grids = grids
+            .into_iter()
+            .map(|(rows, columns)| cadrs_kernel::CurveGrid { rows, columns })
+            .collect();
+        let made = self
+            .kernel
+            .curve_patches(&spec(grids, patches))
+            .or_else(|_| self.kernel.curve_patches(&spec(Vec::new(), x.patches())))
+            .and_then(|r| self.name_new(&state, op, &r));
+        let tool = match made {
+            Ok(tool) => tool,
+            Err(e) => return Ok(curves_only(Some(format!("The surfaces failed: {e}")))),
+        };
+        let merge = Merge {
+            op: BooleanOp::New,
+            merge_all: false,
+            scope: &[],
+            scope_set: false,
+            surface: true,
+        };
+        let geoms = state.geoms.clone();
+        self.combine(id, &merge, tool, &state, geoms)
     }
 
     // -----------------------------------------------------------------------------------------

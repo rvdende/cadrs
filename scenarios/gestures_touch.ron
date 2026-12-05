@@ -36,7 +36,7 @@ Scenario(
         Tap(ui("sketch-dialog-accept")),
         // The Front view, a pixel now 0.1266892 mm: one finger rotates it, 0.4° to the pixel
         // (80 px here).
-        Key("Shift+1"),
+        Key("Numpad1"),
         Hover(ui("viewport-area")),
         Wait(40),
         ExpectValue("view-azimuth", 0),

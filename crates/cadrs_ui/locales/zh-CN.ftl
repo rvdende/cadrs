@@ -114,6 +114,52 @@ preferences-touch-hold = 长按
 preferences-touch-hold-note = 不移动就抬起，相当于右键单击，会打开菜单。拖动时，在任何地方都相当于鼠标左键：框选、滑块、移动对话框。
 preferences-interface = 界面
 preferences-ui-scale = 界面缩放
+preferences-toolbar-rows = 工具栏行数
+preferences-toolbar-style = 工具栏样式
+preferences-toolbar-style-buttons = 仅按钮
+preferences-toolbar-style-labels = 带标签的按钮
+toolbar-tabs-create = 创建选项卡
+toolbar-tabs-delete = 删除选项卡
+toolbar-tabs-reset = 将工具栏重置为默认
+toolbar-tabs-new-name = 选项卡
+toolbar-tab-model = 模型
+toolbar-tab-surface = 曲面
+toolbar-tab-insert = 插入
+toolbar-tab-sheet-metal = 钣金
+toolbar-tab-weldments = 焊件
+toolbar-tab-sketch-draw = 绘制
+toolbar-tab-sketch-modify = 修改
+toolbar-tab-sketch-constrain = 约束
+toolbar-tab-sketch3d-curves = 曲线
+toolbar-tab-sketch3d-edit = 编辑
+sketch3d-line = 直线
+sketch3d-arc = 圆弧
+sketch3d-spline = 样条
+sketch3d-curve = 控制点曲线
+sketch3d-move = 移动
+sketch3d-rotate = 旋转
+sketch3d-scale = 缩放
+sketch3d-insert-point = 插入点
+sketch3d-delete = 删除
+sketch3d-pen = 曲线
+sketch3d-smooth = 平滑
+sketch3d-corner = 尖角
+toolbar-group-configure = 配置
+toolbar-group-construct = 构造
+toolbar-group-create = 创建
+toolbar-group-modify = 修改
+toolbar-group-arrange = 排列
+toolbar-group-sheet-metal = 钣金
+toolbar-group-custom = 自定义
+toolbar-group-insert = 插入
+toolbar-group-mates = 配合
+toolbar-group-relations = 关系
+toolbar-group-assemble = 装配
+toolbar-group-inspect = 检查
+toolbar-group-project = 投影
+toolbar-group-draw = 绘制
+toolbar-tool-pattern = 阵列
+toolbar-tool-custom-feature = 自定义特征
 preferences-language = 语言
 preferences-display = 显示器
 preferences-language-later = 部分文字将在下次打开或重启后更新。
@@ -146,6 +192,7 @@ ui-color-scheme-cycle = 配色方案：{ $scheme }（点击切换为{ $next }）
 
 ## crates/cadrs_ui/src/dock.rs
 ui-dock-hide-panel = 隐藏面板
+ui-dock-show-panel = 显示面板
 
 ## crates/cadrs_ui/src/document_browser.rs
 ui-document-browser-search = 搜索或粘贴文档 ID
@@ -641,7 +688,6 @@ shell-prefs-collab-note = 文档通过 iroh 的中继以点对点方式共享，
 
 ## crates/cadrs_app/src/document.rs
 shell-doc-workspaces = 工作区
-shell-doc-feature-list-toggle = 显示或隐藏特征列表
 shell-doc-exploded-views = 爆炸视图
 shell-doc-named-positions = 命名位置
 shell-doc-section-view = 剖视图
@@ -1202,6 +1248,7 @@ view-shortcut-right = 右视图
 view-shortcut-top = 上视图
 view-shortcut-bottom = 下视图
 view-shortcut-isometric = 等轴测视图
+view-shortcut-toolbar-tab = 工具栏选项卡 1 到 9
 view-shortcut-top-or-bottom = 上视图（Ctrl：下视图）
 view-shortcut-front-or-back = 前视图（Ctrl：后视图）
 view-shortcut-right-or-left = 右视图（Ctrl：左视图）
@@ -1238,6 +1285,7 @@ view-shortcut-note = 注释
 view-shortcut-update-workspace = 从此工作区更新
 view-shortcut-next-cell = 下一个/上一个表格单元格
 view-shortcut-no-inferencing = 按住以关闭推理
+view-shortcut-new-folder = 将所选特征放入新文件夹
 
 ## crates/cadrs_app/src/sketch.rs
 sketch-tool-use = 使用
@@ -1526,6 +1574,7 @@ model-sketch-3d-arc = 圆弧
 model-sketch-3d-circle = 圆
 model-sketch-3d-spline = 样条
 model-sketch-3d-bspline = B 样条
+model-sketch-3d-hint = 在视图中绘制：点落在朝向您的平面上。拖动点，或按 G、R、S 移动、旋转、缩放，然后按 X、Y 或 Z 并输入数值。 在移动的数值前输入 = 可移到该坐标（G Z = 860）。
 model-wrap-emboss = 浮雕
 model-wrap-deboss = 凹雕
 model-wrap-scribe = 刻划

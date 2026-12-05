@@ -114,6 +114,52 @@ preferences-touch-hold = Касание с удержанием
 preferences-touch-hold-note = Если отпустить, не двигая, это щелчок правой кнопкой, открывающий меню. При перетаскивании это левая кнопка мыши в любом месте: рамка выбора, ползунок, перемещение диалога.
 preferences-interface = Интерфейс
 preferences-ui-scale = Масштаб интерфейса
+preferences-toolbar-rows = Строки панели инструментов
+preferences-toolbar-style = Стиль панели инструментов
+preferences-toolbar-style-buttons = Только кнопки
+preferences-toolbar-style-labels = Кнопки с подписями
+toolbar-tabs-create = Создать вкладку
+toolbar-tabs-delete = Удалить вкладку
+toolbar-tabs-reset = Сбросить панель инструментов
+toolbar-tabs-new-name = Вкладка
+toolbar-tab-model = Модель
+toolbar-tab-surface = Поверхность
+toolbar-tab-insert = Вставка
+toolbar-tab-sheet-metal = Листовой металл
+toolbar-tab-weldments = Сварные конструкции
+toolbar-tab-sketch-draw = Рисование
+toolbar-tab-sketch-modify = Изменение
+toolbar-tab-sketch-constrain = Ограничения
+toolbar-tab-sketch3d-curves = Кривые
+toolbar-tab-sketch3d-edit = Правка
+sketch3d-line = Отрезок
+sketch3d-arc = Дуга
+sketch3d-spline = Сплайн
+sketch3d-curve = Кривая по контрольным точкам
+sketch3d-move = Переместить
+sketch3d-rotate = Повернуть
+sketch3d-scale = Масштаб
+sketch3d-insert-point = Вставить точку
+sketch3d-delete = Удалить
+sketch3d-pen = Кривая
+sketch3d-smooth = Сгладить
+sketch3d-corner = Угол
+toolbar-group-configure = Настройка
+toolbar-group-construct = Построение
+toolbar-group-create = Создание
+toolbar-group-modify = Изменение
+toolbar-group-arrange = Размещение
+toolbar-group-sheet-metal = Листовой металл
+toolbar-group-custom = Пользовательские
+toolbar-group-insert = Вставка
+toolbar-group-mates = Сопряжения
+toolbar-group-relations = Связи
+toolbar-group-assemble = Сборка
+toolbar-group-inspect = Проверка
+toolbar-group-project = Проекция
+toolbar-group-draw = Рисование
+toolbar-tool-pattern = Массив
+toolbar-tool-custom-feature = Свой элемент
 preferences-language = Язык
 preferences-display = Экран
 preferences-language-later = Некоторые тексты изменятся при следующем открытии или после перезапуска.
@@ -146,6 +192,7 @@ ui-color-scheme-cycle = Цветовая схема: { $scheme } (щелчок: 
 
 ## crates/cadrs_ui/src/dock.rs
 ui-dock-hide-panel = Скрыть панель
+ui-dock-show-panel = Показать панель
 
 ## crates/cadrs_ui/src/document_browser.rs
 ui-document-browser-search = Поиск или ID документа
@@ -641,7 +688,6 @@ shell-prefs-collab-note = Документы передаются напряму
 
 ## crates/cadrs_app/src/document.rs
 shell-doc-workspaces = Рабочие области
-shell-doc-feature-list-toggle = Показать или скрыть список элементов
 shell-doc-exploded-views = Разнесенные виды
 shell-doc-named-positions = Именованные положения
 shell-doc-section-view = Сечение
@@ -1202,6 +1248,7 @@ view-shortcut-right = Вид справа
 view-shortcut-top = Вид сверху
 view-shortcut-bottom = Вид снизу
 view-shortcut-isometric = Изометрия
+view-shortcut-toolbar-tab = Вкладка панели инструментов 1–9
 view-shortcut-top-or-bottom = Вид сверху (Ctrl: снизу)
 view-shortcut-front-or-back = Вид спереди (Ctrl: сзади)
 view-shortcut-right-or-left = Вид справа (Ctrl: слева)
@@ -1238,6 +1285,7 @@ view-shortcut-note = Примечание
 view-shortcut-update-workspace = Обновить из этой рабочей области
 view-shortcut-next-cell = Следующая / предыдущая ячейка таблицы
 view-shortcut-no-inferencing = Удерживайте, чтобы отключить автопривязку
+view-shortcut-new-folder = Поместить выбранные элементы построения в новую папку
 
 ## crates/cadrs_app/src/sketch.rs
 sketch-tool-use = Проецировать
@@ -1526,6 +1574,7 @@ model-sketch-3d-arc = Дуга
 model-sketch-3d-circle = Окружность
 model-sketch-3d-spline = Сплайн
 model-sketch-3d-bspline = B-сплайн
+model-sketch-3d-hint = Рисуйте в окне вида: точки ложатся на плоскость, обращённую к вам. Перетаскивайте точки или нажмите G, R или S, чтобы переместить, повернуть или масштабировать их, затем X, Y или Z и число. Введите = перед числом перемещения, чтобы перейти к этой координате (G Z = 860).
 model-wrap-emboss = Выпуклость
 model-wrap-deboss = Углубление
 model-wrap-scribe = Разметка

@@ -217,7 +217,13 @@ pub use toast::{
     Notification, ToastHost, close_toasts, close_transient_toasts, show_notification, show_toast,
     show_toast_for, toast_action,
 };
-pub use toolbar::{Kbd, ToolButton, toolbar_separator};
+pub use toolbar::{
+    Kbd, TOOL_ROW_GAP, TOOL_ROW_HEIGHT, ToolButton, ToolCaption, ToolFace, ToolKey, ToolMenuPick,
+    ToolSubmenu, ToolbarGrid, ToolbarGroup, ToolbarLabels, ToolbarLastRow, ToolbarRows,
+    ToolbarSection, ToolbarSeparator, ToolbarSpan, ToolbarTabBar, ToolbarTabMoved,
+    ToolbarTabPicked, ToolbarTabRenamed, ToolbarTabs, key_glyphs, pick_toolbar_tab, toolbar_grid,
+    toolbar_group, toolbar_section, toolbar_separator, toolbar_tabs,
+};
 pub use tooltip::{Tooltip, TooltipFigure, TooltipStyle};
 pub use tree::{TreeItem, TreeRowToggle, TreeRowToggled, TreeToggle, tree_guide};
 pub use variable_list::{
@@ -289,6 +295,13 @@ impl Plugin for CadrsUiPlugin {
         app.init_resource::<Theme>()
             .init_resource::<PendingWork>()
             .init_resource::<PendingWhy>()
+            .init_resource::<ToolbarRows>()
+            .init_resource::<ToolbarLabels>()
+            .add_systems(
+                PostUpdate,
+                (toolbar::layout_toolbars, toolbar::show_tab_bars)
+                    .before(bevy::ui::UiSystems::Prepare),
+            )
             .add_systems(
                 PreUpdate,
                 |mut p: ResMut<PendingWork>, mut why: ResMut<PendingWhy>| {

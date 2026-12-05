@@ -114,6 +114,52 @@ preferences-touch-hold = Berühren und halten
 preferences-touch-hold-note = Ohne Bewegung losgelassen ist es ein Rechtsklick, der das Menü öffnet. Gezogen ist es überall die linke Maustaste: ein Auswahlrahmen, ein Schieberegler, ein verschobener Dialog.
 preferences-interface = Benutzeroberfläche
 preferences-ui-scale = Skalierung der Oberfläche
+preferences-toolbar-rows = Werkzeugleistenzeilen
+preferences-toolbar-style = Stil der Werkzeugleiste
+preferences-toolbar-style-buttons = Nur Schaltflächen
+preferences-toolbar-style-labels = Schaltflächen mit Beschriftung
+toolbar-tabs-create = Registerkarte erstellen
+toolbar-tabs-delete = Registerkarte löschen
+toolbar-tabs-reset = Werkzeugleiste zurücksetzen
+toolbar-tabs-new-name = Registerkarte
+toolbar-tab-model = Modell
+toolbar-tab-surface = Fläche
+toolbar-tab-insert = Einfügen
+toolbar-tab-sheet-metal = Blech
+toolbar-tab-weldments = Schweißkonstruktionen
+toolbar-tab-sketch-draw = Zeichnen
+toolbar-tab-sketch-modify = Ändern
+toolbar-tab-sketch-constrain = Beschränken
+toolbar-tab-sketch3d-curves = Kurven
+toolbar-tab-sketch3d-edit = Bearbeiten
+sketch3d-line = Linie
+sketch3d-arc = Bogen
+sketch3d-spline = Spline
+sketch3d-curve = Kontrollpunktkurve
+sketch3d-move = Verschieben
+sketch3d-rotate = Drehen
+sketch3d-scale = Skalieren
+sketch3d-insert-point = Punkt einfügen
+sketch3d-delete = Löschen
+sketch3d-pen = Kurve
+sketch3d-smooth = Glatt
+sketch3d-corner = Ecke
+toolbar-group-configure = Konfigurieren
+toolbar-group-construct = Konstruieren
+toolbar-group-create = Erstellen
+toolbar-group-modify = Ändern
+toolbar-group-arrange = Anordnen
+toolbar-group-sheet-metal = Blech
+toolbar-group-custom = Benutzerdefiniert
+toolbar-group-insert = Einfügen
+toolbar-group-mates = Verknüpfungen
+toolbar-group-relations = Beziehungen
+toolbar-group-assemble = Zusammenbauen
+toolbar-group-inspect = Prüfen
+toolbar-group-project = Projizieren
+toolbar-group-draw = Zeichnen
+toolbar-tool-pattern = Muster
+toolbar-tool-custom-feature = Eigenes Feature
 preferences-language = Sprache
 preferences-display = Bildschirm
 preferences-language-later = Manche Texte ändern sich erst, wenn sie erneut geöffnet werden, oder nach einem Neustart.
@@ -146,6 +192,7 @@ ui-color-scheme-cycle = Farbschema: { $scheme } (Klick für { $next })
 
 ## crates/cadrs_ui/src/dock.rs
 ui-dock-hide-panel = Bereich ausblenden
+ui-dock-show-panel = Bereich einblenden
 
 ## crates/cadrs_ui/src/document_browser.rs
 ui-document-browser-search = Suchen oder Dokument-ID einfügen
@@ -641,7 +688,6 @@ shell-prefs-collab-note = Dokumente werden ohne Server Peer-to-Peer über die Re
 
 ## crates/cadrs_app/src/document.rs
 shell-doc-workspaces = Arbeitsbereiche
-shell-doc-feature-list-toggle = Feature-Liste ein- oder ausblenden
 shell-doc-exploded-views = Explosionsansichten
 shell-doc-named-positions = Benannte Positionen
 shell-doc-section-view = Schnittansicht
@@ -1202,6 +1248,7 @@ view-shortcut-right = Ansicht von rechts
 view-shortcut-top = Draufsicht
 view-shortcut-bottom = Untersicht
 view-shortcut-isometric = Isometrische Ansicht
+view-shortcut-toolbar-tab = Werkzeugleisten-Registerkarte 1 bis 9
 view-shortcut-top-or-bottom = Draufsicht (Ctrl: Untersicht)
 view-shortcut-front-or-back = Vorderansicht (Ctrl: Rückansicht)
 view-shortcut-right-or-left = Ansicht von rechts (Ctrl: von links)
@@ -1238,6 +1285,7 @@ view-shortcut-note = Notiz
 view-shortcut-update-workspace = Aus diesem Arbeitsbereich aktualisieren
 view-shortcut-next-cell = Nächste / vorherige Tabellenzelle
 view-shortcut-no-inferencing = Gedrückt halten, um automatische Abhängigkeiten auszuschalten
+view-shortcut-new-folder = Ausgewählte Features in einen neuen Ordner legen
 
 ## crates/cadrs_app/src/sketch.rs
 sketch-tool-use = Übernehmen
@@ -1526,6 +1574,7 @@ model-sketch-3d-arc = Bogen
 model-sketch-3d-circle = Kreis
 model-sketch-3d-spline = Spline
 model-sketch-3d-bspline = B-Spline
+model-sketch-3d-hint = In der Ansicht zeichnen: Punkte landen auf der Ebene, die Ihnen zugewandt ist. Punkte ziehen oder G, R oder S drücken, um sie zu verschieben, zu drehen oder zu skalieren, dann X, Y oder Z und eine Zahl. Mit = vor der Zahl einer Verschiebung geht es zu dieser Koordinate (G Z = 860).
 model-wrap-emboss = Prägen
 model-wrap-deboss = Vertiefen
 model-wrap-scribe = Ritzen

@@ -112,7 +112,7 @@ Scenario(
         Screenshot("09-iges-import-y-up"),
         Click(ui("import-ok")),
         WaitFor("import-toast"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(152.5, -14.6)),
         Wait(3),

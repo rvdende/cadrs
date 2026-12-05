@@ -27,7 +27,7 @@ Scenario(
     steps: [
         Custom("fixture step_stool_standin"),
         Click(ui("tab-step-stool-assembly")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         // A24.1: inch and pound.
         Click(ui("app-menu")),
@@ -45,7 +45,7 @@ Scenario(
         RightClick(ui("instance-row-2")),
         WaitFor("asm-switch-to"),
         Click(ui("asm-switch-to")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Click(ui("view-cube-image")),
         Screenshot("02-a24.3-base-frame-bar-studio"),

@@ -74,7 +74,7 @@ Scenario(
         Type("#thickness"),
         Click(ui("extrude-dialog-title")),
         Click(ui("extrude-dialog-accept")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(148, -18)),
         Wait(10),

@@ -7,7 +7,7 @@ Scenario(
         SetTimeout(60.0),
         Custom("frames"),
         Wait(6),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(1875, 137)),
         Wait(4),

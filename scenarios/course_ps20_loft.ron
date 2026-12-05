@@ -22,7 +22,7 @@ Scenario(
     steps: [
         WaitFor("document-shell"),
         Custom("sketch top rect -20 -20 20 20"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         // Plane 1 and Plane 2.
         Click(ui("plane")),
         WaitFor("plane-dialog"),
@@ -57,7 +57,7 @@ Scenario(
         Key("Escape"),
         Key("Escape"),
         Click(ui("sketch-dialog-accept")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         // The loft.
         Click(ui("loft")),

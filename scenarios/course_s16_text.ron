@@ -88,7 +88,7 @@ Scenario(
         Type("5"),
         Key("Enter"),
         ExpectValue("parts", 5),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Hover(ui_at("viewport-area", 0.873, 0.8)),
         Wait(3),
         Screenshot("15-raised-text"),

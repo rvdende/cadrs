@@ -2230,6 +2230,32 @@ pub struct FillSpec {
     pub source: u64,
 }
 
+/// The surfaces of a net of curves in space (a 3D sketch's panels): each patch the Coons patch
+/// of its three or four sides, sewn into one sheet where patches share a side.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CurvePatchesSpec {
+    /// Each patch's sides in order round it, each running from the end of the one before; a
+    /// side is one curve or several end to end.
+    pub patches: Vec<Vec<Vec<Bspline3>>>,
+    /// Grids of curves, each filled with one surface through all its curves (its face comes
+    /// after the patches').
+    #[serde(default)]
+    pub grids: Vec<CurveGrid>,
+    /// How near sides are one (mm).
+    pub tolerance: f64,
+    /// The caller's id for the new faces: face `i` is patch `i`'s.
+    pub source: u64,
+}
+
+/// Curves that cross as a grid: every row meets every column once, in order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CurveGrid {
+    /// `rows[r][j]`: row `r` from column `j` to column `j + 1`, one curve or several end to end.
+    pub rows: Vec<Vec<Vec<Bspline3>>>,
+    /// `columns[j][r]`: column `j` from row `r` to row `r + 1`.
+    pub columns: Vec<Vec<Vec<Bspline3>>>,
+}
+
 /// What a body is (Onshape's body kinds, Phase 1b): its pieces are all solids, all sheets
 /// (open shells of faces), all wires (chains of free edges) or all points; `Mixed` holds
 /// several kinds (a compound); `Empty` nothing.

@@ -7,7 +7,7 @@ Scenario(
         WaitFor("document-shell"),
         SetTimeout(180.0),
         Custom("hypoid"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(152.5, -17.7)),
         Wait(10),

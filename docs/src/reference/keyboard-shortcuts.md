@@ -35,6 +35,7 @@ In cadrs, **Shift+/** (or the app menu's **Keyboard shortcuts**) opens this list
 | <kbd>Shift</kbd>+<kbd>S</kbd> | Sketch |
 | <kbd>K</kbd> | Show or hide mate connectors |
 | <kbd>Ctrl</kbd>+<kbd>M</kbd> | Mate connector |
+| <kbd>Ctrl</kbd>+<kbd>G</kbd> | Put the selected features in a new folder |
 
 ## Assembly
 
@@ -53,13 +54,8 @@ In cadrs, **Shift+/** (or the app menu's **Keyboard shortcuts**) opens this list
 
 | Keys | Action |
 | --- | --- |
-| <kbd>Shift</kbd>+<kbd>1</kbd> | Front view |
-| <kbd>Shift</kbd>+<kbd>2</kbd> | Back view |
-| <kbd>Shift</kbd>+<kbd>3</kbd> | Left view |
-| <kbd>Shift</kbd>+<kbd>4</kbd> | Right view |
-| <kbd>Shift</kbd>+<kbd>5</kbd> | Top view |
-| <kbd>Shift</kbd>+<kbd>6</kbd> | Bottom view |
-| <kbd>Shift</kbd>+<kbd>7</kbd> | Isometric view |
+| <kbd>Shift</kbd>+<kbd>1 … Shift</kbd>+<kbd>9</kbd> | Toolbar tab 1 to 9 |
+| <kbd>Numpad 0</kbd> | Isometric view |
 | <kbd>Numpad 7</kbd> | Top view (Ctrl: Bottom) |
 | <kbd>Numpad 1</kbd> | Front view (Ctrl: Back) |
 | <kbd>Numpad 3</kbd> | Right view (Ctrl: Left) |

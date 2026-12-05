@@ -13,7 +13,7 @@ Scenario(
     steps: [
         WaitFor("document-shell"),
         Custom("sketch top rect 0 0 100 60 circle 50 30 15 circle 50 30 6"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(163, -3)),
         Wait(3),

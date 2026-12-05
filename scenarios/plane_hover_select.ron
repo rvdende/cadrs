@@ -24,7 +24,7 @@ Scenario(
         Hover(world(128.2, -64.1)),
         Wait(2),
         Screenshot("06-normal-to-top"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Screenshot("07-isometric-top-selected"),
     ],
 )

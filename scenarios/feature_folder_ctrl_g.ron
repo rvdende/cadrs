@@ -1,0 +1,39 @@
+// Ctrl+G puts the selected features in a new folder: open, selected, its name selected in place,
+// so typing a name and Enter is all it takes (on the bracket stand-in, as course_ps3_folders).
+// 01 Fillet 1 and Fillet 2 selected in the list (Shift+click).
+// 02 Ctrl+G: "Folder 1" holds them, open and selected, its name selected for typing over.
+// 03 "Finishing" typed (no Ctrl+A first) and Enter: the folder is named that.
+// 04 Ctrl+Z takes the name back, and again the folder: one step each.
+Scenario(
+    start: Some("document"),
+    steps: [
+        WaitFor("document-shell"),
+        Custom("bracket"),
+        Key("P"),
+        Key("Numpad0"),
+        Key("F"),
+        Click(ui_at("feature-default-geometry", 0.05, 0.5)),
+        Click(ui("feature-fillet-1")),
+        KeyDown("Shift"),
+        Click(ui("feature-fillet-2")),
+        KeyUp("Shift"),
+        Hover(world(100.5, -8)),
+        Wait(3),
+        Screenshot("01-fillets-selected"),
+        Key("Ctrl+G"),
+        WaitFor("folder-rename"),
+        Wait(3),
+        Screenshot("02-new-folder-name-selected"),
+        Type("Finishing"),
+        Key("Enter"),
+        ExpectText("feature-folder-finishing", "Finishing (2)"),
+        Hover(world(100.5, -8)),
+        Wait(3),
+        Screenshot("03-named-finishing"),
+        Key("Ctrl+Z"),
+        WaitFor("feature-folder-folder-1"),
+        Key("Ctrl+Z"),
+        Wait(5),
+        Screenshot("04-undone"),
+    ],
+)

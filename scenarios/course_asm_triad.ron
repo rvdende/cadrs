@@ -18,7 +18,7 @@ Scenario(
         WaitFor("insert-dialog"),
         Click(ui("insert-part-dc-motor-mount-stand-in")),
         Click(ui("insert-dialog-accept")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Scroll(world(-51.3, 80.3), -2),
         Wait(20),

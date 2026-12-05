@@ -16,7 +16,7 @@ Scenario(
     steps: [
         WaitFor("document-shell"),
         Custom("sm9 louver-bracket"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Click(ui("sheet-metal-model-caret")),
         Click(ui("sheet-metal-menu-form")),
         WaitFor("sheet-metal-form-dialog"),

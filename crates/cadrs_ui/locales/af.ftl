@@ -114,6 +114,52 @@ preferences-touch-hold = Raak en hou
 preferences-touch-hold-note = Gelig sonder om te beweeg, is dit 'n regsklik, wat die kieslys oopmaak. Gesleep, is dit oral die linkermuisknoppie: 'n kassie om mee te kies, 'n skuifbalk, 'n dialoog wat geskuif word.
 preferences-interface = Koppelvlak
 preferences-ui-scale = Skaal van die koppelvlak
+preferences-toolbar-rows = Nutsbalkrye
+preferences-toolbar-style = Nutsbalkstyl
+preferences-toolbar-style-buttons = Slegs knoppies
+preferences-toolbar-style-labels = Knoppies met byskrifte
+toolbar-tabs-create = Skep oortjie
+toolbar-tabs-delete = Vee oortjie uit
+toolbar-tabs-reset = Stel nutsbalk terug na verstek
+toolbar-tabs-new-name = Oortjie
+toolbar-tab-model = Model
+toolbar-tab-surface = Oppervlak
+toolbar-tab-insert = Voeg in
+toolbar-tab-sheet-metal = Plaatmetaal
+toolbar-tab-weldments = Sweiswerk
+toolbar-tab-sketch-draw = Teken
+toolbar-tab-sketch-modify = Wysig
+toolbar-tab-sketch-constrain = Beperk
+toolbar-tab-sketch3d-curves = Krommes
+toolbar-tab-sketch3d-edit = Redigeer
+sketch3d-line = Lyn
+sketch3d-arc = Boog
+sketch3d-spline = Spline
+sketch3d-curve = Beheerpuntkromme
+sketch3d-move = Skuif
+sketch3d-rotate = Draai
+sketch3d-scale = Skaal
+sketch3d-insert-point = Voeg punt in
+sketch3d-delete = Skrap
+sketch3d-pen = Kromme
+sketch3d-smooth = Glad
+sketch3d-corner = Hoek
+toolbar-group-configure = Konfigureer
+toolbar-group-construct = Konstrueer
+toolbar-group-create = Skep
+toolbar-group-modify = Wysig
+toolbar-group-arrange = Rangskik
+toolbar-group-sheet-metal = Plaatmetaal
+toolbar-group-custom = Pasgemaak
+toolbar-group-insert = Voeg in
+toolbar-group-mates = Pasverbande
+toolbar-group-relations = Verhoudings
+toolbar-group-assemble = Monteer
+toolbar-group-inspect = Inspekteer
+toolbar-group-project = Projekteer
+toolbar-group-draw = Teken
+toolbar-tool-pattern = Patroon
+toolbar-tool-custom-feature = Pasgemaakte kenmerk
 preferences-language = Taal
 preferences-display = Skerm
 preferences-language-later = Party tekste verander eers wanneer hulle weer oopgemaak word, of ná 'n herbegin.
@@ -146,6 +192,7 @@ ui-color-scheme-cycle = Kleurskema: { $scheme } (klik vir { $next })
 
 ## crates/cadrs_ui/src/dock.rs
 ui-dock-hide-panel = Versteek paneel
+ui-dock-show-panel = Wys paneel
 
 ## crates/cadrs_ui/src/document_browser.rs
 ui-document-browser-search = Soek of plak 'n dokument-ID
@@ -641,7 +688,6 @@ shell-prefs-collab-note = Dokumente word eweknie-tot-eweknie gedeel, sonder 'n b
 
 ## crates/cadrs_app/src/document.rs
 shell-doc-workspaces = Werkruimtes
-shell-doc-feature-list-toggle = Wys of versteek die kenmerklys
 shell-doc-exploded-views = Uitgeplofde aansigte
 shell-doc-named-positions = Benoemde posisies
 shell-doc-section-view = Snitaansig
@@ -1202,6 +1248,7 @@ view-shortcut-right = Regteraansig
 view-shortcut-top = Bo-aansig
 view-shortcut-bottom = Onderaansig
 view-shortcut-isometric = Isometriese aansig
+view-shortcut-toolbar-tab = Nutsbalk-oortjie 1 tot 9
 view-shortcut-top-or-bottom = Bo-aansig (Ctrl: onderaansig)
 view-shortcut-front-or-back = Vooraansig (Ctrl: agteraansig)
 view-shortcut-right-or-left = Regteraansig (Ctrl: linkeraansig)
@@ -1238,6 +1285,7 @@ view-shortcut-note = Nota
 view-shortcut-update-workspace = Dateer op vanaf hierdie werkruimte
 view-shortcut-next-cell = Volgende / vorige tabelsel
 view-shortcut-no-inferencing = Hou in om afleiding af te skakel
+view-shortcut-new-folder = Plaas die gekose kenmerke in 'n nuwe vouer
 
 ## crates/cadrs_app/src/sketch.rs
 sketch-tool-use = Gebruik
@@ -1526,6 +1574,7 @@ model-sketch-3d-arc = Boog
 model-sketch-3d-circle = Sirkel
 model-sketch-3d-spline = Latkromme
 model-sketch-3d-bspline = B-latkromme
+model-sketch-3d-hint = Teken in die aansig: punte land op die vlak wat na jou wys. Sleep punte, of druk G, R of S om hulle te skuif, te draai of te skaal, dan X, Y of Z en ’n getal. Tik = voor ’n skuif se getal om na daardie koördinaat te gaan (G Z = 860).
 model-wrap-emboss = Reliëf
 model-wrap-deboss = Insink
 model-wrap-scribe = Inkrap

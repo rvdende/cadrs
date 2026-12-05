@@ -546,6 +546,9 @@ fn probe(world: &mut World, query: &str) -> Result<f64, String> {
     // cube, 2 the wire cube), how many parts of the ball and of the cubes are shown, and how
     // icons are drawn (0 coloured, 1 mono).
     match what {
+        // The 3D sketch being edited: "sketch3d curves", "sketch3d selected", and a coordinate
+        // of the last point of its last curve ("sketch3d x").
+        "sketch3d" => return crate::sketch3d_mode::value(world, part.unwrap_or_default()),
         "gizmo" => return Ok(crate::view_cube::shown_style(world) as f64),
         "gizmo-ball-parts" => return Ok(crate::view_cube::shown_parts(world).0 as f64),
         "gizmo-cube-parts" => return Ok(crate::view_cube::shown_parts(world).1 as f64),

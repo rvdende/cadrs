@@ -13,6 +13,8 @@ How cadrs looks, and what the 3D view shows.
 - **Color scheme:** System · Light · Dark. Default: System.
 - **Icons:** Coloured · Mono (one colour). Default: Coloured.
 - **UI scale:** 75% · 90% · 100% (display default) · 110% · 125% · 150% · 175% · 200%. Default: 100% (display default).
+- **Toolbar style:** Buttons only · Buttons with labels. Default: Buttons with labels.
+- **Toolbar rows:** 1 · 2 · 3 · 4 · 5. Default: 2.
 - **Language:** Afrikaans · Deutsch · English · Español · Français · Italiano · Nederlands · Português (Brasil) · Русский. Default: English.
 
   Takes effect when you press Apply or OK.

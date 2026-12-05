@@ -49,7 +49,7 @@ Scenario(
         Wait(3),
         Screenshot("05-x15-use-context-hole-edges"),
         Click(ui("sketch-dialog-accept")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Key("Shift+E"),
         WaitFor("extrude-dialog"),

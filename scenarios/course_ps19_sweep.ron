@@ -32,7 +32,7 @@ Scenario(
         Key("Escape"),
         Click(ui("sketch-dialog-accept")),
         Custom("sketch right circle 0 0 5"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Click(ui("sweep")),
         WaitFor("sweep-dialog"),

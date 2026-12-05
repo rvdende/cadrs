@@ -73,7 +73,7 @@ Scenario(
         Screenshot("09-bom"),
         Click(ui("assembly-bom")),
         // Step 6: Group, box-select the components, ✓; Fix the board.
-        Key("Shift+5"),
+        Key("Numpad7"),
         Key("F"),
         Click(ui("group")),
         WaitFor("group-dialog"),

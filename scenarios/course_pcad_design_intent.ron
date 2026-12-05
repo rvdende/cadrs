@@ -21,7 +21,7 @@ Scenario(
     steps: [
         WaitFor("document-shell"),
         Custom("design-intent"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(169, -1.7)),
         Wait(3),
@@ -52,7 +52,7 @@ Scenario(
         Wait(3),
         Screenshot("05-master-sketch-expression"),
         Click(ui("sketch-dialog-accept")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         DoubleClick(ui("feature-piston-d")),
         WaitFor("variable-dialog"),
         Click(ui("variable-value-field")),

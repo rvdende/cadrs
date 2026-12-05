@@ -63,7 +63,7 @@ Scenario(
         Wait(3),
         Screenshot("03-a15.3-insert-four"),
         Click(ui("insert-dialog-accept")),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Hover(world(-109.7, 306.1)),
         Wait(2),

@@ -8,7 +8,7 @@ Scenario(
     steps: [
         WaitFor("document-shell"),
         Custom("sketch front chain 0 30 0 0 60 0 60 30"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Click(ui("sheet-metal-model")),
         WaitFor("sheet-metal-model-dialog"),
         Click(ui("sheet-metal-model-operation-1")),

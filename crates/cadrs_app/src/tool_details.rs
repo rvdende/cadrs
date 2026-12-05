@@ -96,7 +96,6 @@ const BUTTONS: &[(&str, &str)] = &[
         "features/drawing#update-from-this-workspace",
     ),
     ("document-share", "concepts/window#share"),
-    ("feature-list-toggle", "concepts/window#feature-list"),
     (
         "update-all-references",
         "concepts/window#update-all-references",

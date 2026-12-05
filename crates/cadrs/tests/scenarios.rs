@@ -1206,6 +1206,12 @@ fn scenario_course_ps3_folders() {
 
 #[test]
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_feature_folder_ctrl_g() {
+    run_scenario("feature_folder_ctrl_g");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_course_ps11_dependencies() {
     run_scenario("course_ps11_dependencies");
 }
@@ -1214,6 +1220,12 @@ fn scenario_course_ps11_dependencies() {
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_course_ps13_rollback_final() {
     run_scenario("course_ps13_rollback_final");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_toolbar_labels() {
+    run_scenario("toolbar_labels");
 }
 
 #[test]
@@ -1257,6 +1269,30 @@ fn scenario_model_dome() {
 #[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
 fn scenario_model_sketch_3d() {
     run_scenario("model_sketch_3d");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_model_sketch_3d_surface() {
+    run_scenario("model_sketch_3d_surface");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_model_sketch_3d_panel() {
+    run_scenario("model_sketch_3d_panel");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_model_sketch_3d_car() {
+    run_scenario("model_sketch_3d_car");
+}
+
+#[test]
+#[ignore = "app scenarios; run with: cargo test -r -p cadrs -F app-tests --test scenarios -- --ignored"]
+fn scenario_model_sketch_3d_sections() {
+    run_scenario("model_sketch_3d_sections");
 }
 
 #[test]

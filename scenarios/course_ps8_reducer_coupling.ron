@@ -137,7 +137,7 @@ Scenario(
         Screenshot("03-flange-sketch"),
         Click(ui("sketch-dialog-accept")),
         // Step 3: Extrude 1, New, Blind 0.62 in, the whole sketch.
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Key("Shift+E"),
         WaitFor("extrude-dialog"),
@@ -218,7 +218,7 @@ Scenario(
         Screenshot("05-transition-sketch-diametral"),
         Click(ui("sketch-dialog-accept")),
         // Step 5: Revolve 1, Add, Full about the centreline, Merge with all (ex2-step5).
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Key("Shift+W"),
         WaitFor("revolve-dialog"),
@@ -306,7 +306,7 @@ Scenario(
         Screenshot("07-second-flange-sketch"),
         Click(ui("sketch-dialog-accept")),
         // Step 7: Extrude 2, Add, Blind 0.75 in (ex2-step7).
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Key("Shift+E"),
         WaitFor("extrude-dialog"),

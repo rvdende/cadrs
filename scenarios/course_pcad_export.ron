@@ -21,7 +21,7 @@ Scenario(
         WaitFor("document-shell"),
         Custom("clear-dir target/exports/course_pcad_export"),
         Custom("control-arm"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         RightClick(ui("tab-part-studio-1")),
         WaitFor("tab-export"),
         Hover(ui("tab-export")),

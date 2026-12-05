@@ -41,7 +41,7 @@ Scenario(
     steps: [
         WaitFor("document-shell"),
         Custom("sketch top rect 0 0 20 20 rect 30 0 50 20 rect 60 0 80 20 rect 90 0 110 20 rect 120 0 140 20 rect 150 0 170 20 rect 180 0 200 20 rect 210 0 230 20 rect 240 0 260 20"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("F"),
         Key("Shift+E"),
         WaitFor("extrude-dialog"),

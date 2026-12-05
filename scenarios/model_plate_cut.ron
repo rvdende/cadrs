@@ -42,7 +42,7 @@ Scenario(
         Click(ui("sketch-dialog-accept")),
         ExpectValue("features", 1),
         // 2. Extrude the plate 10 mm.
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("Shift+E"),
         WaitFor("extrude-dialog"),
         Click(xyz(5, 5, 0)),
@@ -72,7 +72,7 @@ Scenario(
         Screenshot("03-sketch-2"),
         Click(ui("sketch-dialog-accept")),
         // 4. Extrude it, Remove, symmetric 80 mm.
-        Key("Shift+7"),
+        Key("Numpad0"),
         Key("Shift+E"),
         WaitFor("extrude-dialog"),
         Click(xyz(5, 0, 2.5)),

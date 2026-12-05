@@ -10,7 +10,7 @@ Scenario(
     steps: [
         WaitFor("document-shell"),
         Custom("sketch front chain 0 0 40 0 arc 40 10 40 0 50 10 chain 50 10 50 40"),
-        Key("Shift+7"),
+        Key("Numpad0"),
         Click(ui("sheet-metal-model")),
         WaitFor("sheet-metal-model-dialog"),
         Click(ui("sheet-metal-model-operation-1")),
