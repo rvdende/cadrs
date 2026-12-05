@@ -1170,6 +1170,16 @@ impl PartBatches {
         self.chunks.iter().map(|c| c.instances.len()).sum()
     }
 
+    /// How many parts are drawn through the groups' placements.
+    pub fn held_in_groups(&self, cache: &PartCache) -> usize {
+        self.group_chunks
+            .iter()
+            .filter_map(|c| {
+                Some(cache.groups.get(c.group as usize)?.parts.len() * c.instances.len())
+            })
+            .sum()
+    }
+
     /// See [`Self::drawn_version`].
     pub fn drawn_version(&self) -> u64 {
         self.drawn_version
