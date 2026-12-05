@@ -1917,7 +1917,49 @@ fn geometry(cx: &mut Context, name: &str, args: &[Value]) -> R<Value> {
             }
             Value::Undefined
         }
-        "skFitSpline" | "opDraft" | "opLoft" | "opSweep" | "opPolyline" => {
+        "opDraft" => {
+            let def = definition(args, 2)?;
+            if enum_name(def.get("draftType")) != Some("NEUTRAL_PLANE") {
+                return Err("only NEUTRAL_PLANE drafts are written yet".into());
+            }
+            let Entity::Face(nb, nf) = cx.one(field(def, "neutralPlane")?, "neutral plane")? else {
+                return Err("the neutral plane is no face".into());
+            };
+            let neutral = cx
+                .face(nb, nf)?
+                .plane
+                .ok_or("a neutral plane that isn't flat")?;
+            let mut by_body: Vec<(u32, Vec<FaceId>)> = Vec::new();
+            for e in cx.evaluate(&*query_of(field(def, "draftFaces")?)?)? {
+                let Entity::Face(b, f) = e else {
+                    return Err("only faces can be drafted".into());
+                };
+                match by_body.iter_mut().find(|(slot, _)| *slot == b) {
+                    Some((_, list)) => list.push(FaceId(f as _)),
+                    None => by_body.push((b, vec![FaceId(f as _)])),
+                }
+            }
+            let spec = |faces: Vec<FaceId>| -> R<cadrs_kernel::DraftSpec> {
+                let pull = direction(field(def, "pullVec")?)?;
+                Ok(cadrs_kernel::DraftSpec {
+                    faces,
+                    angle: angle(field(def, "angle")?)?,
+                    pull,
+                    neutral: neutral.origin,
+                    // Along the pull, either way, is the kernel's plain neutral plane.
+                    neutral_normal: (neutral.normal.cross(&pull).norm() > 1e-9)
+                        .then_some(neutral.normal),
+                    tangent_propagation: def.get("tangentPropagation") == Some(&Value::Bool(true)),
+                })
+            };
+            for (slot, faces) in by_body {
+                let body = cx.body(slot)?;
+                let out = kernel(cx.kernel.draft(body, &spec(faces)?))?;
+                cx.replace(slot, out.bodies.first().copied(), false);
+            }
+            Value::Undefined
+        }
+        "skFitSpline" | "opLoft" | "opSweep" | "opPolyline" => {
             return Err("is not written yet".into());
         }
         _ => return Err("is not written yet".into()),

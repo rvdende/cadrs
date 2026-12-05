@@ -21,7 +21,7 @@
 2568_sphere_basic_with_partial_spherical_mesh  error: opFillet: operation failed: the faces at the edge are tangent: nothing to blend (after the local fillet: a fillet corner whose faces don't go once rou
 2723_sphere_with_gaussian_bumps_and_mount_bosses  onshape-refused: Onshape fails this script and cadrs builds it
 2821_dome_with_filleted_lattice_shell  error: opBoolean: operation failed: the boolean built a face that doesn't close: face 3 loop 0: p-curve gap after coedge 2 (5.852e-5, -4.743e-6)
-3031_sphere_geo_cable_with_parametric_spike_array  error: opDraft: is not written yet
+3031_sphere_geo_cable_with_parametric_spike_array  shape: vol 4201.191070 (Onshape: 4201.013954); area 1497.555886 (Onshape: 1472.068506)
 3039_cylinder_basic_with_conformal_mesh_infill_with_variable_wall_thickness_with_boss_array  onshape-refused: Onshape fails this script and cadrs builds it
 3058_lattice_shell_cylinder_with_gussets_with_pressure_vane_ribs  onshape-refused: Onshape fails this script and cadrs builds it
 3157_panel_torus_segment_rein_with_fenestrated_waves  error: opBoolean: operation failed: the boolean's result is invalid: edge 176 is used by 3 faces (a sheet must be manifold)
